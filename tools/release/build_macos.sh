@@ -46,9 +46,12 @@ cmake --build "$B" -j"$JOBS" --target openbfme openbfme_tests || fail "the build
 # the export list keeps every symbol local but the entry point (engine/CMakeLists.txt, as the Linux version script does)
 exports=$(xcrun nm -gU "$LIB" | awk '{print $3}' | tr '\n' ' ')
 [ "$exports" = "_openbfme_library_init " ] || fail "$LIB exports more than openbfme_library_init: ${exports:0:300}"
-# nothing outside the system: libc++ and libSystem only
-deps=$(xcrun otool -L "$LIB" | tail -n +3 | awk '{print $1}' | tr '\n' ' ')
-[ "$deps" = "/usr/lib/libc++.1.dylib /usr/lib/libSystem.B.dylib " ] || fail "$LIB links more than libc++ and libSystem: $deps"
+# Only these system dependencies: AppKit and its Objective-C runtime serve the native trackpad monitor.
+# Compare sorted inventories: link order does not change the dependency contract.
+deps=$(xcrun otool -L "$LIB" | tail -n +3 | awk '{print $1}' | LC_ALL=C sort)
+expected_deps=$(printf '%s\n' "/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit" \
+  "/usr/lib/libc++.1.dylib" "/usr/lib/libSystem.B.dylib" "/usr/lib/libobjc.A.dylib" | LC_ALL=C sort)
+[ "$deps" = "$expected_deps" ] || fail "$LIB has unexpected macOS dependencies: $deps"
 
 if [ ! -f "$B/audio_fixtures/mono_44k.mp3.bin" ]; then
   echo

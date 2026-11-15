@@ -228,6 +228,23 @@ difference and saves the exact bytes to
 `float-chars-mismatch.input`. A difference blocks a parser update, not a reason to
 adjust expected values. Keep the existing pinned-vector/full-suite gate as well.
 
+## Local host build
+
+`bash tools/release/build_macos.sh` builds the host extension and tests, then
+packages `engine/build/macos/OpenBFME.app`. Its dependency gate requires exactly
+Apple's AppKit, Objective-C runtime, libc++ and libSystem. AppKit and libobjc
+support the native trackpad rotation monitor; unexpected dependencies still
+fail packaging. Dependency order is immaterial. This packaging check is shared
+by BFME1, BFME2 and RotWK and changes no simulation rules.
+
+An MP3 fixture warning is independent of packaging success. Reference fixtures
+must pass their committed size/SHA-256 and decoded-number contracts; see the
+[MP3 test README](../engine/tests/data/audio/README.md). A stale cached encoder
+path can be replaced with `-DOPENBFME_LAME=/path/to/lame-3.100`, but a matching
+version alone does not guarantee reference-identical output on macOS. Copy
+validated reference fixtures when local generation differs; do not rewrite the
+golden data to suppress the warning.
+
 ## Historical: build the universal extension
 
 macOS only. Run from the repository root, with a clean checkout of the intended
