@@ -481,9 +481,10 @@ void AIStatCollector::xfer(Xfer &x)
 
 void SkirmishAIManager::xferState(Xfer &x, bool hooksInstalled)
 {
-	// Version 7 combines upstream enemy-cache state with fork extension state.
-	// Older fork and upstream layouts share version numbers but differ in bytes.
-	XferVersion v{ 7, 7 };
+	// Fork version 7 combines upstream enemy-cache state with fork extension state.
+	// Version 8 appends upstream group tasks; fork version 7 has no task payload.
+	// Older upstream layouts share version numbers but differ in bytes.
+	XferVersion v{ 7, 8 };
 
 	x.xferVersion(v);
 	const bool loading = x.isLoading();
@@ -724,6 +725,34 @@ void SkirmishAIManager::xferState(Xfer &x, bool hooksInstalled)
 				ai->groupFirst = first;
 			}
 		}
+		// Fork version 8: the group's tasks (+ 0x18), RW 0x8EDB2C.
+		if (v.current >= 8)
+		{
+			std::uint32_t tasks = (std::uint32_t)g->tasks.size();
+			x.xferCount(&tasks, 20, sizeof(AIGroupTask)); // five 4-byte fields (state, two players, remaining, per-update)
+			std::vector<AIGroupTask> loaded;
+			for (std::uint32_t i = 0; i < tasks; ++i)
+			{
+				AIGroupTask task = loading ? AIGroupTask{} : g->tasks[i];
+				x.xferInt(&task.state);
+				x.xferInt(&task.fromPlayer);
+				x.xferInt(&task.toPlayer);
+				x.xferUnsignedInt(&task.remaining);
+				x.xferUnsignedInt(&task.perUpdate);
+				if (loading)
+				{
+					AIXfer::inRange(task.state, AIGroupTask::TASK_ACTIVE, AIGroupTask::TASK_FAILED, "skirmish ai: a group task's state");
+					// the money transfer's players (RW 0x99EEF4 fails the task on a missing one; the unset -1 is the constructor's)
+					AIXfer::inRange(task.fromPlayer, -1, m_logic.players().getPlayerCount() - 1, "skirmish ai: a group task's paying player");
+					AIXfer::inRange(task.toPlayer, -1, m_logic.players().getPlayerCount() - 1, "skirmish ai: a group task's paid player");
+					loaded.push_back(task);
+				}
+			}
+			if (loading)
+			{
+				g->tasks = std::move(loaded);
+			}
+		}
 	}
 	AIXfer::strings(x, m_errors);
 	for (unsigned long long *c : { &m_counters.managerUpdates, &m_counters.gatedUpdates, &m_counters.playerInfoUpdates, &m_counters.groupUpdates,
@@ -797,6 +826,11 @@ void SkirmishAIManager::checkLoaded() const
 		if (!g->players.empty() && firsts != 1)
 		{
 			throw XferException("skirmish ai: a group has " + std::to_string(firsts) + " first AIs");
+		}
+		for (const AIGroupTask &t : g->tasks)
+		{
+			player(t.fromPlayer, "skirmish ai: a group task's payer");
+			player(t.toPlayer, "skirmish ai: a group task's payee");
 		}
 	}
 	for (const auto &kv : ais)
@@ -1048,6 +1082,25 @@ void SkirmishAIManager::checkLoaded() const
 				{
 					throw XferException("skirmish ai: a SimpleExpansion whose request is not a plain structure request");
 				}
+				break;
+			case 105:
+				// RW 0x9B869B..0x9B86D3: created/entry flags and the issued fortress ID survive death.
+				AIXfer::inRange(tac.step, 0, 2, what.c_str());
+				if (tac.step == 0)
+					AIXfer::inRange(tac.step2, 0, 0, what.c_str());
+				else
+				{
+					AIXfer::inRange(tac.step2, -1, 0x7fffffff, what.c_str());
+					if (tac.step2 != -1)
+						AIXfer::issued((ObjectID)tac.step2, "skirmish ai: ReturnTheRing fortress");
+					if (tac.step == 2 && tac.step2 == -1)
+						throw XferException(what + " entered without a fortress");
+				}
+				break;
+			case 107:
+				// RW 0x9B7EC6..0x9B7EE4 transfers the roaming flag, including the ended frame.
+				AIXfer::inRange(tac.step, 0, 1, what.c_str());
+				AIXfer::inRange(tac.step2, 0, 0, what.c_str());
 				break;
 			default:
 				AIXfer::inRange(tac.step, 0, 0, what.c_str());

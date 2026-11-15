@@ -260,6 +260,8 @@ vec3 shade_layer(vec2 uv_unwrapped, vec4 rect, vec4 vcol, vec2 gx, vec2 gy, vec3
 		vec4 authored = snow_atlas_enabled ? textureGrad(snow_atlas, uv, gx, gy) : vec4(0.0);
 		albedo = snow_ground_cover(albedo, snow_world, v_snow_normal, authored);
 	}
+	vec3 lit;
+#ifndef TERRAIN_LOW
 	vec4 nm = textureGrad(normal_atlas, uv, gx, gy);
 	vec2 nxy = 2.0 * nm.xy - 1.0;
 	float nz = sqrt(max(1.0 - dot(nxy, nxy), 0.0));
@@ -271,13 +273,21 @@ vec3 shade_layer(vec2 uv_unwrapped, vec4 rect, vec4 vcol, vec2 gx, vec2 gy, vec3
 	float diff = NdL > 0.0 ? NdL : 0.0;
 	float spec = (NdL > 0.0 && NdH > 0.0) ? pow(NdH, 1200.0) * nm.b * 0.9 : 0.0;
 	vec3 sun = overbright ? 0.5 * sun_color : sun_color;
-	vec3 lit = (vcol.rgb + 0.5 * lightning_color) * albedo + sun * (diff * albedo + spec);
+	lit = (vcol.rgb + 0.5 * lightning_color) * albedo + sun * (diff * albedo + spec);
+#else
+	vec3 Lt = normalize(v_lts);
+	vec3 sun = overbright ? 0.5 * sun_color : sun_color;
+	float diff = max(Lt.z, 0.0); // N = +up in the tangent frame
+	lit = (vcol.rgb + 0.5 * lightning_color) * albedo + sun * (diff * albedo);
+#endif
 	if (overbright) {
 		lit = 2.0 * lit;
 	}
 	if (debug_mode == 1) { return albedo; }
 	if (debug_mode == 2) { return vcol.rgb; }
+#ifndef TERRAIN_LOW
 	if (debug_mode == 3) { return nm.rgb; }
+#endif
 	return lit;
 }
 
@@ -290,39 +300,38 @@ uniform float paving_tile_size = 80.0;
 
 vec3 terrain_output(vec2 uv0, vec4 vcol, vec2 sage_xy) {
 	vec2 p = v_local;
-	bool has_rec = v_rec > -0.5;
-	int rec = has_rec ? int(v_rec + 0.5) : 0;
-	// the record is fetched unconditionally so that every UV below (and its derivatives) is computed in
-	// uniform control flow; a cell without a record never uses these values
-	vec4 flags = record_texel(rec, 8);
-	bool has1 = has_rec && flags.z > 0.5;
-	bool has2 = has_rec && flags.w > 0.5;
-	vec4 a1 = record_texel(rec, 0);
-	vec4 a2 = record_texel(rec, 1);
-	vec2 uv1 = interp_vec2(a1.xy, a1.zw, a2.xy, a2.zw, flags.x > 0.5, p);
-	float alpha1 = interp_float(record_texel(rec, 2), flags.x > 0.5, p);
-	vec4 b1 = record_texel(rec, 4);
-	vec4 b2 = record_texel(rec, 5);
-	vec2 uv2 = interp_vec2(b1.xy, b1.zw, b2.xy, b2.zw, flags.y > 0.5, p);
-	float alpha2 = interp_float(record_texel(rec, 6), flags.y > 0.5, p);
-	vec4 rect1 = record_texel(rec, 3);
-	vec4 rect2 = record_texel(rec, 7);
-
-	vec2 g0x, g0y, g1x, g1y, g2x, g2y;
+	vec2 g0x, g0y;
 	atlas_gradients(uv0, g0x, g0y);
-	atlas_gradients(uv1, g1x, g1y);
-	atlas_gradients(uv2, g2x, g2y);
-
 	// vs blob 60's oT1: the mask at the world point (the shroud's mapping, S-6111); sampled in uniform control flow
 	vec4 taint_mask = taint_enabled ? texture(taint_tex, (sage_xy - taint_origin) / taint_extent) : vec4(1.0, 1.0, 1.0, 0.5);
 	// Sample once in uniform flow: implicit derivatives must precede the per-layer blend branches.
 	vec3 taint_color = taint_ground(sage_xy, taint_mask);
 	vec3 comp = shade_layer(uv0, v_wrap, vcol, g0x, g0y, vec3(sage_xy.x,0.0,-sage_xy.y), taint_mask, taint_color);
-	if (has1) {
-		comp = mix(comp, shade_layer(uv1, rect1, vcol, g1x, g1y, vec3(sage_xy.x,0.0,-sage_xy.y), taint_mask, taint_color), alpha1);
-	}
-	if (has2) {
-		comp = mix(comp, shade_layer(uv2, rect2, vcol, g2x, g2y, vec3(sage_xy.x,0.0,-sage_xy.y), taint_mask, taint_color), alpha2);
+	// lane GPUPERF-4: only a cell with blend layers reads its record (9 RGBA32F texels; most cells have none), and only the texels of the layers it has.
+	// v_rec and the record's flags are the same for every pixel of a triangle, so of every 2x2 pixel quad the GPU shades (a quad belongs to one
+	// triangle): the branches are uniform within each quad and the UV derivatives inside them (atlas_gradients) are those the unconditional fetches gave.
+	// Each layer's colour, alpha and composite order are unchanged. The base layer's gradients are computed before the branch (uniform control flow).
+	if (v_rec > -0.5) {
+		int rec = int(v_rec + 0.5);
+		vec4 flags = record_texel(rec, 8);
+		if (flags.z > 0.5) {
+			vec4 a1 = record_texel(rec, 0);
+			vec4 a2 = record_texel(rec, 1);
+			vec2 uv1 = interp_vec2(a1.xy, a1.zw, a2.xy, a2.zw, flags.x > 0.5, p);
+			float alpha1 = interp_float(record_texel(rec, 2), flags.x > 0.5, p);
+			vec2 g1x, g1y;
+			atlas_gradients(uv1, g1x, g1y);
+			comp = mix(comp, shade_layer(uv1, record_texel(rec, 3), vcol, g1x, g1y, vec3(sage_xy.x,0.0,-sage_xy.y), taint_mask, taint_color), alpha1);
+		}
+		if (flags.w > 0.5) {
+			vec4 b1 = record_texel(rec, 4);
+			vec4 b2 = record_texel(rec, 5);
+			vec2 uv2 = interp_vec2(b1.xy, b1.zw, b2.xy, b2.zw, flags.y > 0.5, p);
+			float alpha2 = interp_float(record_texel(rec, 6), flags.y > 0.5, p);
+			vec2 g2x, g2y;
+			atlas_gradients(uv2, g2x, g2y);
+			comp = mix(comp, shade_layer(uv2, record_texel(rec, 7), vcol, g2x, g2y, vec3(sage_xy.x,0.0,-sage_xy.y), taint_mask, taint_color), alpha2);
+		}
 	}
 	if (paving_enabled && all(greaterThanEqual(sage_xy, vec2(0.0))) && all(lessThan(sage_xy, paving_extent))) {
 		// The CPU supplies a Gaussian-smoothed mask; interpolate its contour across diagonal grid steps.

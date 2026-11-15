@@ -42,10 +42,6 @@ varying vec2 v_clip_xy;
 varying vec2 v_shroud_uv;
 
 void vertex() {
-	float origin = TIME * uv_scroll_per_second.x;
-	float v = UV.y + sin(6.28318530718 * UV.y - 3.0 * origin) / 22.0 - origin;
-	v_river_uv = vec2(UV.x, v);
-	v_edge_uv = vec2(UV2.x, v);
 	vec2 world_xy = vec2(VERTEX.x, -VERTEX.z);
 	v_noise_uv = world_xy * 0.0625 + TIME * uv_scroll_per_second;
 	float origin = TIME * uv_scroll_per_second.y;

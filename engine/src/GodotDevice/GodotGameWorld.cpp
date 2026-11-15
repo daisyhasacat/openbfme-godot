@@ -16,6 +16,8 @@
 #include "GameLogic/ScriptEngine/BfmeLuaActions.h"
 #include "GodotDevice/LuaGDExtensionRegister.h"
 #include <godot_cpp/classes/config_file.hpp>
+#include "GodotDevice/GodotW3DModelBuilder.h"
+#include <godot_cpp/classes/decal.hpp>
 #include "GodotDevice/GodotShaderBudget.h"
 
 #include "Common/MD5.h"
@@ -997,6 +999,7 @@ void GameWorld::clear_scene()
 	if (m_consoleRuntime) m_consoleRuntime->invalidate(); // discard events after the producer worker has joined
 	m_clientRuntime.reset();
 	m_treeTopple.reset(); // lane SPELL-3
+	for (uint32_t id = 0; id < m_views.size(); ++id) remove_view(id);
 	m_views.clear();
 	m_dynamicModels.clear();
 	m_staticModels.clear();
@@ -1563,6 +1566,10 @@ Dictionary GameWorld::load_internal(const LiveGame::Options &loIn, const String 
 	m_taintHighTexture.unref();
 	m_game.reset(new LiveGame(*m_world, *m_fs->archive_fs(), *m_assets, *m_options));
 	m_timingRestoreLogicThread = false;
+	// Pause and playback speed belong to this node and can survive a failed Watch or an abandoned game.
+	// Start the new game independently; replay and pause controls may override these after loading.
+	m_paused = false;
+	m_timeScale = 1.0;
 	// lane WORKERFAIL-1: game.gd stops the game with this text (logic_failure); printed at once, on the worker, so the session log has it whatever happens next
 	m_game->setLogicFailureHandler([](const std::string &text) { UtilityFunctions::printerr(toGodot("GAME logic worker stopped " + text)); });
 	m_game->setRenderInterpolation(m_renderInterpolation);
@@ -1646,6 +1653,11 @@ Dictionary GameWorld::load_internal(const LiveGame::Options &loIn, const String 
 	if (m_fxPlayer && m_fxPlayer->playback())
 	{
 		m_liveFX.reset(new LiveFX(*m_game, *m_fxPlayer->playback())); // lane FX-2: from here on the logic's effect calls play
+		// lane FEAT-BLDFX-1 (S-117): the map's Scorch objects enter the terrain scorch buffer (BFME2 W3DTerrainVisualLoad.cpp:526)
+		for (const MapScorch &s : m_game->classified().report.scorches)
+		{
+			m_fxPlayer->playback()->addMapScorch(s.position, s.radius, s.type);
+		}
 		// lane PERF-1 r2: every particle texture decoded during the load (280 retail textures, about 30-70 ms), not at its first use in a battle
 		const double tp = nowMs();
 		m_fxPlayer->preload_textures(0.0);
@@ -2259,14 +2271,13 @@ void GameWorld::refresh_view(size_t id, W3DInstancer *dyn, const LogicSnapshot *
 			if (shadow)
 			{
 				// Match the existing placement decal's SAGE -> Godot ground projection.
-				shadow->set_position(Vector3(shownAt.x + info->offsetX, shownAt.z, -(shownAt.y + info->offsetY)));
+				shadow->set_position(Vector3(SimMath::addf32(shownAt.x, info->offsetX), shownAt.z, -SimMath::addf32(shownAt.y, info->offsetY))); // the audited file's float rule
 				shadow->set_size(Vector3(info->sizeX, 200.0f, info->sizeY));
 				shadow->set_emission_energy(1.0f);
 				shadow->set_visible(shadow->get_texture(Decal::TEXTURE_EMISSION).is_valid());
 			}
 		}
 		else if (shadow) shadow->set_visible(false);
-
 		// RENDER-2: a structure being built moves along its own Z by the draw's construction offset (RW 0x4B686D)
 		Transform3D entryXf = xf;
 		if (e.constructionOffsetZ != 0.0f)
@@ -2481,10 +2492,12 @@ void GameWorld::refresh_view(size_t id, W3DInstancer *dyn, const LogicSnapshot *
 					dyn->set_instance_transform(ev.instance, entryXf);
 				}
 				const ModelConditionInfo *shadowState = e.draw->currentModelState();
-				if (ev.shadowInstance != ev.instance || ev.shadowState != shadowState || ev.shadowData != e.data) // S-3304: not every frame
+				if (ev.shadowInstance != ev.instance || ev.shadowState != shadowState || ev.shadowData != e.data || ev.shadowOn != d->shadowsEnabled()) // S-3304: not every frame
 				{
-					dyn->set_instance_cast_shadow(ev.instance, e.kind != W3D_DRAWKIND_FLOOR &&
+					// TOP20 #24: a drawable whose shadows were switched off (RW 0x672D28, ShadowWhenDead No) casts none
+					dyn->set_instance_cast_shadow(ev.instance, e.kind != W3D_DRAWKIND_FLOOR && d->shadowsEnabled() &&
 						ObjectShadow::castsMap(d->getTemplate(), dynamic_cast<const W3DModelDrawModuleData *>(e.data), shadowState));
+					ev.shadowOn = d->shadowsEnabled();
 					ev.shadowState = shadowState;
 					ev.shadowData = e.data;
 					ev.shadowInstance = ev.instance;
@@ -2622,7 +2635,7 @@ void GameWorld::refresh_view(size_t id, W3DInstancer *dyn, const LogicSnapshot *
 					ev.instance = dyn->add_instance(mid, entryXf, String(), 0.0, 1.0);
 					ev.model = model;
 					ev.opacity = 1.0f; // a new instance starts opaque
-					dyn->set_instance_cast_shadow(ev.instance, e.kind != W3D_DRAWKIND_FLOOR &&
+					dyn->set_instance_cast_shadow(ev.instance, e.kind != W3D_DRAWKIND_FLOOR && d->shadowsEnabled() &&
 						ObjectShadow::castsMap(d->getTemplate(), dynamic_cast<const W3DModelDrawModuleData *>(e.data), nullptr));
 				}
 			}
@@ -3660,7 +3673,7 @@ void GameWorld::refresh_streaks(bool record)
 	const float eye[3] = { eg.x, -eg.z, eg.y }; // Godot -> SAGE
 	if (!m_streakTextures && m_fs.is_valid() && m_fs->archive_fs())
 	{
-		m_streakTextures.reset(new W3DMaterialFactory(*m_fs->archive_fs()));
+		m_streakTextures.reset(new W3DMaterialFactory(*m_fs->archive_fs(), m_fs->w3dTextureCache()));
 		m_streakTextures->Set_Asset_Packs(m_fs->assetPacks().empty() ? nullptr : &m_fs->assetPacks()); // lane SDK-0
 	}
 	// group the strips by material (lane PROJ-2: the texture of the map's weather, RW 0x4CFA9A: WeatherType NORMAL 0 / SNOWY 1)
@@ -8223,9 +8236,26 @@ Dictionary GameWorld::get_fx_report() const
 		}
 	}
 	d["stops"] = stops;
-	if (m_fxPlayer)
+	if (m_fxPlayer && m_fxPlayer->playback())
 	{
 		d["particles"] = m_fxPlayer->get_stats();
+		// lane FEAT-BLDFX-1: the client effect state (scorches RW 0x5E0045, dynamic decals RW 0x5E05AB, light pulses RW 0x5DFAA3, camera shakers RW 0x5DFE90; the bodies are DONOR BFME2 0x67EA3 / 0x10C785 / 0x6DE3D / 0x65DAD)
+		const FXPlayback &playback = *m_fxPlayer->playback();
+		Dictionary scorches;
+		scorches["count"] = (int64_t)playback.scorches().entries().size();
+		scorches["additions"] = (int64_t)playback.scorches().additions();
+		scorches["duplicates"] = (int64_t)playback.scorches().duplicates();
+		scorches["evictions"] = (int64_t)playback.scorches().evictions();
+		d["scorches"] = scorches;
+		Dictionary decals;
+		decals["count"] = (int64_t)playback.decals().size();
+		d["decals"] = decals;
+		Dictionary lights;
+		lights["active"] = (int64_t)playback.lightPulses().enabledCount();
+		lights["additions"] = (int64_t)playback.lightPulses().additions();
+		lights["refused_range"] = (int64_t)playback.lightPulses().refusedRange();
+		lights["overflow"] = (int64_t)playback.lightPulses().overflow();
+		d["light_pulses"] = lights;
 	}
 	return d;
 }

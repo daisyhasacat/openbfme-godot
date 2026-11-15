@@ -11,6 +11,8 @@
 ## Godot sRGB-encodes the linear output and the shader hands over the exact sRGB decode (lane RENDER-4; it used a 2.2 power
 ## before, which darkened the dark end: 0.1 read back as 19), so the byte read back is the gamma-space value times 255.
 ##
+## Add -- --low-terrain to run the same numeric/render checks through the Low terrain shader.
+##
 ## Phase 2 (needs ROTWK_INSTALL and BFME2_INSTALL, else it is reported as skipped): "map wor fangorn" (standing water,
 ## rivers, a post effect, cliffs) is built through MapTerrainBuilder, rendered for a few frames by the GPU and read
 ## back; the image must be neither blank nor saturated and must hold many distinct colours (a terrain shader that
@@ -41,6 +43,7 @@ var _cases: Array = []
 var _viewport: SubViewport
 var _patch: Node3D
 var _builder: RefCounted
+var _low_shader: Shader # Keep the cached resource alive for every patch/map built by the Low variant run.
 
 
 func _initialize() -> void:
@@ -52,6 +55,10 @@ func _initialize() -> void:
 		print("SKIP: this test renders; run it without --headless")
 		quit(EXIT_SKIP)
 		return
+	if "--low-terrain" in OS.get_cmdline_user_args():
+		_low_shader = load("res://shaders/terrain.gdshader")
+		_low_shader.code = FileAccess.get_file_as_string("res://shaders/terrain_low.gdshader")
+		print("shader test: Low terrain variant")
 	_builder = ClassDB.instantiate("MapTerrainBuilder")
 	_cases = _make_cases()
 	print("shader test: %d cases, renderer %s" % [_cases.size(), RenderingServer.get_video_adapter_name()])

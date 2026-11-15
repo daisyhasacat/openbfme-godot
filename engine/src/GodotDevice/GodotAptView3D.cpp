@@ -373,11 +373,11 @@ void AptView3DViewers::syncVisibility(bool forceHidden)
 		{
 			inst->set_presentation_updates(mode == SubViewport::UPDATE_ALWAYS);
 		}
-		if (!slot.used || slot.failed)
+		if (mode == SubViewport::UPDATE_DISABLED)
 		{
-			slot.black->set_update_mode(SubViewport::UPDATE_DISABLED);
-			slot.white->set_update_mode(SubViewport::UPDATE_DISABLED);
-			if (slot.reflection) slot.reflection->set_update_mode(SubViewport::UPDATE_DISABLED);
+			// As with the black/white views, the reflection child may already be gone during owner destruction.
+			SubViewport *reflection = Object::cast_to<SubViewport>(ObjectDB::get_instance(slot.reflectionId));
+			if (reflection) reflection->set_update_mode(SubViewport::UPDATE_DISABLED);
 		}
 		slot.wasUsed = slot.used;
 

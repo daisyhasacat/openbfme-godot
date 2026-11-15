@@ -809,6 +809,7 @@ Team *Object::getOriginalTeam() const
 
 void Object::setTeam(Team *team)
 {
+	m_logic.noteRadarLogicWrite(); // the owner the radar's attack scan filters by may change between logic steps
 	// lane BACKLOG4: RW 0x699554 .. 0x699570 (BFME2 decomp ObjectSetTeam.cpp Object::setTeam, tier B same-shape: "to prevent spawning useful units for a
 	// player after he dies"): the team of a player who is not active (RW 0x6AAC52: an observer, Player + 0x35A, or defeated, + 0x754) is replaced by the
 	// neutral player's default team (ThePlayerList + 0x18 -> + 0x30C). Retail reads the team's player without a test; a team without one is kept here
@@ -1921,6 +1922,20 @@ void Object::removeUpgrade(const UpgradeTemplate *upgrade)
 	}
 }
 
+// RW 0x68E083 / BFME2 0x0028DA28: the whole mask clears, then every upgrade module drops its upgrade (RW 0x8D2688).
+// The citadel's zero-percent capture (S-6010) takes the entering object's team this way.
+void Object::resetUpgrades()
+{
+	m_upgradeMask.words.fill(0);
+	for (std::unique_ptr<BehaviorModule> &m : m_modules)
+	{
+		if (UpgradeMux *mux = m->getUpgrade())
+		{
+			mux->removeUpgrade(); // RW 0x8D2688
+		}
+	}
+}
+
 void Object::updateUpgradeModules()
 {
 	const Player *player = getControllingPlayer(); // RW 0x68B678
@@ -2072,6 +2087,7 @@ void Object::doAttemptDamage(DamageInfo &info)
 			if (info.m_input.m_shouldPlayUnderAttackEva)
 			{
 				m_radarAttackFrame = m_logic.getFrame();
+				m_logic.noteRadarLogicWrite(); // the HUD may already have sampled this logic frame
 				// lane EVADAMAGE-1: RW 0x67B580 .. 0x67B776, the Eva half for the local player's object (RW 0x6AA7B2): the logic's part of the choice and
 				// the scan (EvaDamageNotice.h; reads only), the rest is the client's (ClientEvent::EVA_DAMAGED)
 				if (notifyDrawable && m_client && owner == m_logic.players().getLocalPlayer())

@@ -168,6 +168,8 @@ private:
 	bool inRange() const;
 	// RW 0x749EE3 .. 0x749F49: in range, and for a ground mover against a victim on the ground a clear line of sight (RW 0x744AAA -> RW 0x6616AC)
 	bool inRangeWithView();
+	// the path request and the move toward `goal` (RW 0x749A3E computePath, then the move's onEnter)
+	StateReturnType startMove(const Coord3D &goal, Object *victim);
 	std::unique_ptr<class AIMoveToState> m_move;
 	AIAttackState *m_att;
 	bool m_follow;

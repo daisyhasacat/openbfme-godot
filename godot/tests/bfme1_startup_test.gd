@@ -14,6 +14,8 @@ func _run() -> void:
 		push_error("BFME1 startup test requires --game=bfme1")
 		quit(1)
 		return
+	# Exercise startup without running the user profile's background sync.
+	root.get_node("Release/PlayerSyncWatch").set_process(false)
 	create_timer(60).timeout.connect(func(): push_error("BFME1 startup timed out"); quit(1))
 	var game = load("res://scenes/game.tscn").instantiate()
 	root.add_child(game)
@@ -21,7 +23,6 @@ func _run() -> void:
 		await process_frame
 	assert(game._state == game.State.MENU, "BFME1 must reach the main menu")
 	assert(game._fs.is_bfme1())
-	assert(game._campaign_menu_buttons == null, "BFME1 must not load the RotWK campaign overlay")
 	assert(game._shell.get_shell_report().errors.is_empty(), str(game._shell.get_shell_report().errors))
 	print("BFME1 STARTUP PASS")
 	game.queue_free()

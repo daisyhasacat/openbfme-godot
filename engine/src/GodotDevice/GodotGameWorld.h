@@ -830,6 +830,7 @@ private:
 		const void *shadowState = nullptr;  ///< S-3304: the model condition state and module data the shadow eligibility was made from
 		const void *shadowData = nullptr;
 		int64_t shadowInstance = -1;        ///< the instance it was handed to
+		bool shadowOn = true;               ///< TOP20 #24: the drawable's shadowsEnabled() it was made with
 		std::uint32_t colorsRevision = 0;   ///< lane CAH-2: Drawable::customColorRevision the model choice saw
 		// a dynamic entry's house-coloured model name ("#" + lowered + "#kind&c0&c1&c2") and the inputs it was made from, rebuilt only when one of
 		// them changes (it was formatted every render frame for every animated drawable)

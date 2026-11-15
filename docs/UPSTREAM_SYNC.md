@@ -1,3 +1,50 @@
+# Upstream integration, 2026-11-15
+
+Merged upstream main `86b76284d2` into personal main, preserving the fork's
+Lua, controller/touch, trackpad, snow, taint, texture override and local-game
+features. Simulation changes affect BFME2 and RotWK; BFME1 retains its
+compatibility mode with shared parser and presentation changes. The imported
+edition-specific implementations retain their source citations.
+
+Conflict resolution combines upstream's speedless attack wait with the fork's
+line-of-sight and unreachable-target handling, and upstream's team threat/heal
+power with the fork's Army Breaker. The combined registry runs 52 of 53 power
+decisions; spell-book Heal and the documented helper steering remain unported.
+The shared W3D texture cache retains coverage/reduction keys and live Lua
+texture overrides. Both terrain variants retain snow, taint, paving, clipping
+and selection overlays while Low omits the normal map.
+
+Native SkirmishAI version 8 appends group tasks to the fork version-7 format;
+version 7 loads without tasks. Upstream snapshot interoperability remains
+unverified because upstream/fork block numbers can denote different layouts
+(S-4220). Retail formats are unchanged. No packaged app is replaced.
+
+Validation:
+
+- Release GDExtension and native test executable build successfully.
+- Broad mounted native run: 185 cases, 62,458 assertions; 183 cases passed.
+  The initial Soul Freeze timing failure is fixed by retaining the fork's
+  existing frame-24 expectation; the complete power suite rerun passes
+  45 cases and 14,937 assertions. The other failure is the previously recorded
+  BFME2 template count (4,268 in the fork versus the upstream test's 4,238).
+  The BFME2 sweep still resolves all 123,461 placed objects across 120 maps.
+- Options entry, brightness, footer actions and cleanup pass for BFME1, BFME2
+  presentation and RotWK: three cases, zero failures. BFME1 full startup passes;
+  its stale test reference to the removed campaign overlay member was removed.
+- Regular and Low terrain GPU tests pass their numeric patch, anisotropy and
+  mounted-map checks without shader compilation errors. Low's existing shader
+  test can be selected with `--low-terrain`.
+- Python shader-budget and commit-gate regression checks: 129 passed.
+- Binary-oracle checks requiring RW_GAME_DAT were skipped; this integration
+  does not establish retail binary parity or cross-fork save interoperability.
+
+The broad native suite includes save round trips, named reveals, shroud,
+attack approach (including speedless attack-ground), animation, unit voices,
+starting bases, BFME1 isolation and BFME2 data checks. The expensive 3,000-frame
+BFME2-only skirmish was excluded. No packaged app is replaced.
+
+---
+
 # Upstream integration, 2026-11-06
 
 Merged upstream main `c8aa460379` into personal main. This includes upstream

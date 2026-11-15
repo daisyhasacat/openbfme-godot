@@ -1191,3 +1191,12 @@ engine/build/openbfme_peer --load-save workspace/saved.obfmesave --replay worksp
 ### Upstream merge format compatibility
 
 The combined snapshot format uses version 5 for ScriptEngine and SkirmishAI. Earlier fork and upstream snapshots reused version numbers for different layouts; those snapshot blocks are refused rather than decoded with the wrong layout. Replay format 12 writes the combined setup, with tagged optional local rules. The reader also validates legacy fork replay layouts 7–9 when the upstream layout fails.
+
+
+The November 15 upstream integration writes fork SkirmishAI version 8, appending
+upstream's group-task vectors to the fork version-7 layout. Existing fork
+version-7 blocks load with empty task vectors. This does not establish upstream
+snapshot interoperability: upstream and fork version numbers can denote different
+layouts (including ScriptEngine and attack-approach state). Use saves from this
+fork; cross-fork snapshot loading remains unverified under S-4220. Retail formats
+are unchanged.

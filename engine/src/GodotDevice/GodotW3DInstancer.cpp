@@ -942,7 +942,7 @@ Dictionary W3DInstancer::setup_source(const Ref<RetailFileSystem> &fs, bool menu
 		if (menu) Source.reset(new ArchiveW3DFileSource(source));
 		else Source = fs->renderW3DSource();
 		Assets.reset(new WW3DAssetManager(*Source));
-		Materials.reset(new W3DMaterialFactory(source));
+		Materials.reset(new W3DMaterialFactory(source, menu ? nullptr : fs->w3dTextureCache()));
 		if (!menu) Materials->Set_Asset_Packs(fs->assetPacks().empty() ? nullptr : &fs->assetPacks());
 		Materials->Set_Alpha_Override(AlphaOverride); // lane BUILD-5 r3
 		// housecolor.ini: the table only names which textures have a house texture; applying it is stop S-022 (reported per surface).

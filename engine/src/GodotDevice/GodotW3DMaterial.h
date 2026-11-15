@@ -36,9 +36,11 @@
 #include <godot_cpp/variant/dictionary.hpp>
 #include <godot_cpp/variant/packed_string_array.hpp>
 
+#include <cstdint>
 #include <map>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 class ArchiveFileSystem;
@@ -77,11 +79,27 @@ struct W3DMaterialResult
 // Shared by every texture loader of the render side (model surfaces, particles, decals, roads / rivers / water / sky): one precedence.
 Ref<Image> Load_Asset_Pack_Image(const AssetPacks *packs, const std::string &name, std::string &error);
 
+// The decoded archive textures the material factories of one RetailFileSystem mount share (RetailFileSystem::w3dTextureCache), by the factory's
+// texture cache key. Every W3DInstancer has its own factory (the world, the placement ghost's views, each Apt 3D view, the WotR maps), and each
+// decoded and uploaded the same textures again. Entries are weak (instance ids): a texture lives while a factory holds it, as before. Only
+// textures are shared: materials carry an instancer's palette and mapper state. An asset pack's replacement stays per factory (its "pack:" key is
+// looked up before these). Presentation only, main thread only.
+struct W3DTextureCache
+{
+	struct Entry
+	{
+		uint64_t Id = 0;        // the Texture2D's instance id
+		std::string PackedNote; // its S-1482 note, if any
+	};
+	std::map<std::string, Entry> Entries;
+	std::size_t SweepAt = 256; // Export_Texture drops the dead entries when Entries reaches this size
+};
+
 // Builds materials and caches shaders and textures. Textures are read through the mounted archives.
 class W3DMaterialFactory
 {
 public:
-	explicit W3DMaterialFactory(ArchiveFileSystem &fs);
+	explicit W3DMaterialFactory(ArchiveFileSystem &fs, std::shared_ptr<W3DTextureCache> shared = {});
 	~W3DMaterialFactory();
 	W3DMaterialFactory(const W3DMaterialFactory &) = delete;
 	W3DMaterialFactory &operator=(const W3DMaterialFactory &) = delete;
@@ -146,8 +164,12 @@ public:
 private:
 	Ref<Texture2D> Load_Texture(const std::string &name, std::vector<std::string> &errors, bool &found, bool quietWhenMissing = false, int alphaCoverage = 0, std::vector<std::string> *notes = nullptr);
 	static Ref<Texture2D> Placeholder_Texture(bool flatNormal);
+	// W3DTextureCache: take another factory's texture for `key` into Textures (and its note into `notes`), or publish ours
+	void Import_Texture(const std::string &key, std::map<std::string, std::string> &notes);
+	void Export_Texture(const std::string &key, const std::map<std::string, std::string> &notes);
 
 	ArchiveFileSystem &Fs;
+	std::shared_ptr<W3DTextureCache> SharedTextures;
 	const HouseColorTable *HouseColors = nullptr;
 	const AssetPacks *Packs = nullptr; // lane SDK-0
 	HouseColorParams HouseParams;
