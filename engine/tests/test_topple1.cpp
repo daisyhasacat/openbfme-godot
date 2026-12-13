@@ -410,7 +410,7 @@ void resumeAfterToppleDirection(bool withMapScripts)
 			XferSave block;
 			w.logic->scriptEngine().xfer(block);
 			REQUIRE(!block.data().empty());
-			CHECK(block.data().front() == 10); // the list's entry makes the block version 10
+			CHECK(block.data().front() == 11); // fork save version 11 carries the topple list (upstream's version 10)
 		}
 		std::string error;
 		const std::vector<std::string> sections = w.logic->stateHashSectionNames();

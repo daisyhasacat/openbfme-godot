@@ -799,19 +799,7 @@ TEST_CASE("BFME1 script economy counters use player masks and retain native comm
 	CHECK(f.g.counter("FreeCP") == f.g.lw.players.findPlayerWithName("Alice")->commandPointsAvailable());
 }
 
-TEST_CASE("BFME1 team recruitment: an empty team recruits one matching unit of its player (upstream's PORT-40 RotWK port, RW 0x7C2BFB -> RW 0x7A491C)")
-{
-	Fixture f;
-	Player *owner = f.g.lw.players.findPlayerWithName("Alice");
-	TeamPrototype *prototype = f.g.lw.teams.initTeam("Scouts", owner, false);
-	Team *scouts = f.g.lw.teams.createTeam(prototype);
-	Object *other = f.g.lw.make("Unit", owner->getDefaultTeam());
-	REQUIRE(other);
-	run(f.g, act("TEAM_RECRUIT_UNITS", {sp(3, "Alice/Scouts"), ip(0, 1), sp(61, "Unit")}));
-	// an empty team searches the whole map (radius 1000000) and takes the nearest match to its centre, one per count
-	CHECK(scouts->getMemberCount() == 1);
-	CHECK(((f.u->getTeam() == scouts) != (other->getTeam() == scouts)));
-}
+// TEAM_RECRUIT_UNITS: upstream's RotWK port is covered by test_port_40.cpp (the local BFME1 version was dropped in the merge).
 
 TEST_CASE("BFME1 script scouts move toward the nearest capturable resource plot")
 {
