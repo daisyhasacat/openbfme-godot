@@ -154,10 +154,11 @@ void ScriptEngine::xfer(Xfer &x)
 	// (RW + 0x1A458); an older game's engine kept none, so it loads with empty lists (the lane wrote it as 4 on its branch; renumbered by merge order).
 	// Lane BFME2CAMP1: version 6 adds the attack priority table, written only once a script edited it (every other snapshot is version 5's); 6's
 	// fields follow 5's. OpenBFME fork: version 7 adds the named regional map reveals and the camera travel after 6's fields (upstream's version 7 has
-	// the reveals alone). Upstream's version 8 (LOCAL-94) appends the 20 per-player object count maps (RW + 0x1A264) after the reveals, and its version 9
-	// (LOCAL-94) the logic-side last-played EVA event positions for Condition 187; neither has the camera travel. Fork version 10 is always written:
-	// the reveals, the camera travel, then upstream's version 9 fields (6's attack priority flag is then always present)
-	XferVersion v{ 2, 10 };
+	// the reveals alone). Upstream's version 8 (LOCAL-94) appends the 20 per-player object count maps (RW + 0x1A264) after the reveals, its version 9
+	// (LOCAL-94) the logic-side last-played EVA event positions for Condition 187 and its version 10 (PR #553) NAMED_SET_TOPPLE_DIRECTION's points;
+	// none has the camera travel. Fork version 10 is the reveals, the camera travel and upstream's 8 / 9 fields; fork version 11, always written, adds
+	// upstream's version 10 topple points after them (6's attack priority flag is then always present). Upstream's own blocks of 7 .. 10 are not read.
+	XferVersion v{ 2, 11 };
 	x.xferVersion(v);
 	bool loaded = loading ? false : m_loaded;
 	x.xferBool(&loaded);
@@ -616,6 +617,27 @@ void ScriptEngine::xfer(Xfer &x)
 			}
 		}
 	}
+	// version 10: NAMED_SET_TOPPLE_DIRECTION's points (RW + 0x1A598) in list order: the name's CRC, the point. OpenBFME's own field: RotWK's
+	// ScriptEngine::xfer (RW 0x60A45B .. 0x60BC4B) never reads + 0x1A598 (it does transfer the sibling { CRC, point } list at + 0x1A58C, RW 0x606425),
+	// so a retail save loses a direction set before the structure falls. The pending point lives only here until the fall: the object keeps nothing
+	// (StructureToppleUpdate / ToppleUpdate take it when they begin, and their own snapshots keep the direction from then on), so this block carries it
+	// (SAVES.md section 6: state a later frame reads is saved)
+	std::vector<ToppleDirection> loadedToppleDirections;
+	auto &toppleDirections = loading ? loadedToppleDirections : m_toppleDirections;
+	if (v.current >= 11) // fork 11 = upstream's version 10 field after the fork's camera travel
+	{
+		x.xferVectorSize(toppleDirections, 4 + 12);
+		std::set<std::uint32_t> names;
+		for (ToppleDirection &e : toppleDirections)
+		{
+			x.xferUnsignedInt(&e.nameCrc);
+			SnapshotXfer::coord3D(x, e.point);
+			if (loading && !names.insert(e.nameCrc).second)
+			{
+				throw XferException("script engine: the topple direction of name CRC " + std::to_string(e.nameCrc) + " twice"); // RW 0x759C9C replaces
+			}
+		}
+	}
 	if (!loading)
 	{
 		return;
@@ -657,10 +679,10 @@ void ScriptEngine::xfer(Xfer &x)
 		std::vector<std::vector<SequentialScript>>, std::array<AcquiredScienceQueue, 20>, std::vector<AudioTimer>,
 		std::array<std::vector<TriggeredSpecialPower>, kSpecialPowerListPlayers>, std::map<std::pair<std::string, std::string>, ObjectID>,
 		std::array<std::vector<TriggeredSpecialPower>, kSpecialPowerListPlayers>, std::vector<NamedMapReveal>,
-		std::array<std::map<std::uint32_t, std::int32_t>, kSpecialPowerListPlayers>, std::map<std::uint32_t, Coord3D>>>(std::move(tree), std::move(loadedGeneric), std::move(loadedCounters),
-		std::move(loadedFlags), std::move(loadedLists), std::move(loadedNamed), std::move(loadedSequential), loadedQueues, std::move(loadedTimers),
-		std::move(loadedTriggered), std::move(loadedReferences), std::move(loadedUpgrades), std::move(loadedReveals), std::move(loadedObjectCounts),
-		std::move(loadedEvaPositions));
+		std::array<std::map<std::uint32_t, std::int32_t>, kSpecialPowerListPlayers>, std::map<std::uint32_t, Coord3D>, std::vector<ToppleDirection>>>(std::move(tree),
+		std::move(loadedGeneric), std::move(loadedCounters), std::move(loadedFlags), std::move(loadedLists), std::move(loadedNamed), std::move(loadedSequential),
+		loadedQueues, std::move(loadedTimers), std::move(loadedTriggered), std::move(loadedReferences), std::move(loadedUpgrades), std::move(loadedReveals),
+		std::move(loadedObjectCounts), std::move(loadedEvaPositions), std::move(loadedToppleDirections));
 	m_pendingTeams.clear();
 	for (const auto &chain : std::get<6>(*staged))
 	{
@@ -705,6 +727,7 @@ void ScriptEngine::xfer(Xfer &x)
 		m_namedMapReveals = std::move(std::get<12>(*staged));        // OpenBFME fork (version 7)
 		m_objectCounts = std::move(std::get<13>(*staged));           // LOCAL-94
 		m_lastEvaEventPositions = std::move(std::get<14>(*staged));  // LOCAL-94
+		m_toppleDirections = std::move(std::get<15>(*staged));       // version 10: the snapshot's list replaces the session's (empty before version 10)
 		if (priorities) // lane BFME2CAMP1: the table checked above (every name a template of this game)
 		{
 			m_attackPriorities.restore(*loadedPriorities, nullptr);

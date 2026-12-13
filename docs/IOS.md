@@ -177,6 +177,22 @@ The exporter inserts it into a local template automatically and selects the
 Compatibility renderer for the simulator. The project selects arm64 for simulator
 builds; no Rosetta destination is required. Physical iPad builds remain arm64
 with the Mobile renderer.
+
+Physical devices need a patched Godot library. Stock 4.7's Metal driver aligns
+its 64 KiB copy-queue offset only after the space check. Once the offset passes
+the buffer's end, the unsigned "space left" wraps and every later
+`uniform_set_create` writes out of bounds. That crashes map loads with many
+materials in one frame (Withered Heath, Fords of Isen) in `_platform_memmove` ←
+`_copy_queue_copy_to_buffer`. Apply `tools/release/godot_ios_metal_copy_queue.patch`
+in `workspace/godot-ios-source`, build the device library and swap it into the
+export (the device sync never overwrites it):
+
+```sh
+git -C workspace/godot-ios-source apply ../../tools/release/godot_ios_metal_copy_queue.patch
+scons platform=ios target=template_debug arch=arm64 -j12   # in workspace/godot-ios-source
+cp workspace/godot-ios-source/bin/libgodot.ios.template_debug.arm64.a \
+   engine/build-ios/export-main-sync/OpenBFME.xcframework/ios-arm64/libgodot.a
+```
 Simulator exports render into a 960-pixel-wide viewport (540 high at 16:9,
 expanded to the device aspect ratio), then upscale to the display. This also
 reduces menu canvas work: the Duo's Compatibility driver was observed using

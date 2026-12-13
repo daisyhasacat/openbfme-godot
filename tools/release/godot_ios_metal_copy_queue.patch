@@ -1,0 +1,47 @@
+diff --git a/drivers/metal/rendering_device_driver_metal.cpp b/drivers/metal/rendering_device_driver_metal.cpp
+index 90dae10..93d00b0 100644
+--- a/drivers/metal/rendering_device_driver_metal.cpp
++++ b/drivers/metal/rendering_device_driver_metal.cpp
+@@ -2479,6 +2479,17 @@ void RenderingDeviceDriverMetal::_copy_queue_copy_to_buffer(Span<uint8_t> p_src_
+ 	if (_copy_queue_buffer_available() < p_src_data.size()) {
+ 		_copy_queue_flush();
+ 	}
++	NS::UInteger length = copy_queue_buffer.get()->length();
++	if (p_src_data.size() > length) {
++		// OpenBFME patch: larger than the whole scratch buffer; copy it in buffer-sized pieces.
++		lock.temp_unlock();
++		for (uint64_t done = 0; done < p_src_data.size(); done += length) {
++			uint64_t piece = MIN((uint64_t)length, p_src_data.size() - done);
++			_copy_queue_copy_to_buffer(Span<uint8_t>(p_src_data.ptr() + done, piece), p_dst_buffer, p_dst_offset + done);
++		}
++		lock.temp_relock();
++		return;
++	}
+ 
+ 	MTL::BlitCommandEncoder *blit_encoder = _copy_queue_blit_encoder();
+ 
+diff --git a/drivers/metal/rendering_device_driver_metal.h b/drivers/metal/rendering_device_driver_metal.h
+index 6e9050b..fdd6e94 100644
+--- a/drivers/metal/rendering_device_driver_metal.h
++++ b/drivers/metal/rendering_device_driver_metal.h
+@@ -112,14 +112,16 @@ protected:
+ 	NS::SharedPtr<MTL::Buffer> copy_queue_buffer;
+ 	NS::UInteger copy_queue_buffer_offset = 0;
+ 
++	// OpenBFME patch: the offset is aligned before the space check and the copy, so it can never pass the
++	// buffer's end (stock 4.7 aligned it after, wrapping the unsigned space left and writing out of bounds).
+ 	_FORCE_INLINE_ NS::UInteger _copy_queue_buffer_available() const {
+-		return copy_queue_buffer.get()->length() - copy_queue_buffer_offset;
++		NS::UInteger length = copy_queue_buffer.get()->length();
++		return copy_queue_buffer_offset >= length ? 0 : length - copy_queue_buffer_offset;
+ 	}
+ 
+-	/// Marks p_size bytes as consumed from the copy queue buffer, aligning the offset to 16 bytes.
++	/// Marks p_size bytes as consumed from the copy queue buffer; the next copy starts 16-byte aligned.
+ 	_FORCE_INLINE_ void _copy_queue_buffer_consume(NS::UInteger p_size) {
+-		NS::UInteger aligned_offset = round_up_to_alignment(copy_queue_buffer_offset, 16);
+-		copy_queue_buffer_offset = aligned_offset + p_size;
++		copy_queue_buffer_offset = round_up_to_alignment(copy_queue_buffer_offset + p_size, 16);
+ 	}
+ 
+ 	/// Returns a pointer to the current position in the copy queue buffer.

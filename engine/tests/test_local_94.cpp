@@ -799,7 +799,7 @@ TEST_CASE("LOCAL-94 ScriptEngine v9 xfer: pre-v9 (v5/v8) payloads load cleanly a
 	XferSave saveV5;
 	fx.logic->scriptEngine().xfer(saveV5);
 	REQUIRE(!saveV5.data().empty());
-	CHECK(saveV5.data().front() == 10); // fork: the writer always writes fork version 10 (ScriptEngineXfer.cpp); the payload carries empty sections
+	CHECK(saveV5.data().front() == 11); // fork: the writer always writes fork version 11 (ScriptEngineXfer.cpp); the payload carries empty sections
 
 	// Capture genuine pre-v9 v8 payload (object counts populated, m_lastEvaEventPositions empty).
 	fx.logic->scriptEngine().setObjectCount(fx.p0->getPlayerIndex(), "L94Infantry", 3);
@@ -808,7 +808,7 @@ TEST_CASE("LOCAL-94 ScriptEngine v9 xfer: pre-v9 (v5/v8) payloads load cleanly a
 	XferSave saveV8;
 	fx.logic->scriptEngine().xfer(saveV8);
 	REQUIRE(!saveV8.data().empty());
-	CHECK(saveV8.data().front() == 10); // fork version 10: object counts populated, EVA positions empty
+	CHECK(saveV8.data().front() == 11); // fork version 11: object counts populated, EVA positions empty
 
 	// Populate v9 m_lastEvaEventPositions with two distinct EVA event locations.
 	fx.logic->scriptEngine().recordEvaEventLocation("CampDestroyed", Coord3D{ 200.0f, 200.0f, 0.0f });
@@ -823,7 +823,7 @@ TEST_CASE("LOCAL-94 ScriptEngine v9 xfer: pre-v9 (v5/v8) payloads load cleanly a
 	XferSave saveV9;
 	fx.logic->scriptEngine().xfer(saveV9);
 	REQUIRE(!saveV9.data().empty());
-	CHECK(saveV9.data().front() == 10); // fork version 10: EVA positions populated
+	CHECK(saveV9.data().front() == 11); // fork version 11: EVA positions populated
 
 	// (b) Load pre-v9 v8 payload: m_lastEvaEventPositions clears while v8 object counts stay intact.
 	{
@@ -872,9 +872,9 @@ TEST_CASE("LOCAL-94 ScriptEngine v9 xfer: pre-v9 (v5/v8) payloads load cleanly a
 	CHECK(evalNear("CampDestroyed", 2));
 	CHECK(evalNear("RingDropped", 1));
 
-	// A future version (11: the fork's current is 10) is rejected.
+	// A future version (12: the fork's current is 11, upstream's topple directions of PR #553 after the fork's camera travel) is rejected.
 	std::vector<std::uint8_t> future = saveV9.data();
-	future.front() = 11;
+	future.front() = 12;
 	XferLoad bad(future);
 	CHECK_THROWS_AS(fx.logic->scriptEngine().xfer(bad), XferException);
 }
