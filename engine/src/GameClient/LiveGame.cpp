@@ -3,7 +3,7 @@
 
 #include "GameClient/LiveGame.h"
 #include "GameLogic/FishingPlacement.h"
-#include "GameLogic/Map/TaintManager.h"
+#include "GameLogic/System/TaintManager.h"
 #include "Common/BfmeGame.h"
 #include "GameLogic/ScriptEngine/BfmeLuaActions.h"
 #include "GameClient/LinearCampaign.h"
@@ -160,9 +160,26 @@ bool LiveGame::load(const Options &options, std::string *error)
 	{
 		return false;
 	}
+	// the GameData / AIData / MultiplayerSettings values the object layer reads (an error when one is missing)
+	GameLogicSettings settings;
+	if (!GameLogicSettingsLoader::load(m_fs, settings, error))
+	{
+		return false;
+	}
+	// lane STEALTHFLY1: the map's own AIData (map.ini / solo.ini, RW 0x627224 / 0x627290), e.g. MinFlightHeight and LowLodTreeName
+	std::vector<std::string> mapAiErrors;
+	GameLogicSettingsLoader::applyMapAIData(m_fs, MapClassification::mapDirectory(lowerName), settings, mapAiErrors);
+
+	MapObjectOptions effectiveMapOptions = m_mapOptions;
+	effectiveMapOptions.useLowLODTrees = settings.useLowLODTrees;
+	effectiveMapOptions.lowLodTreeName = settings.lowLodTreeName;
+	effectiveMapOptions.lowLodTreeNameNoGrab = settings.lowLodTreeNameNoGrab;
+	effectiveMapOptions.lowLodTreeNameNoHarvest = settings.lowLodTreeNameNoHarvest;
+	effectiveMapOptions.lowLodTreeScale = settings.lowLodTreeScale;
+
 	// the shared pipeline (GameClient/MapClassification, the static map path's too): map -> terrain -> map.ini -> classification -> client-only split
 	MapClassification::Result cr;
-	const bool classified = MapClassification::run(bytes, lowerName, lowerName, m_world, m_mapOptions, m_map, m_terrain, m_classified, &m_clientOnly, cr, error);
+	const bool classified = MapClassification::run(bytes, lowerName, lowerName, m_world, effectiveMapOptions, m_map, m_terrain, m_classified, &m_clientOnly, cr, error);
 	if (!classified)
 	{
 		return false;
@@ -182,6 +199,7 @@ bool LiveGame::load(const Options &options, std::string *error)
 			m_classified.report.stops.push_back("BFME1 compatibility: omitted unavailable map placement: " + problem);
 		}
 	}
+	settings.noFlyZones = m_world.takeNoFlyZones(); // PORT-318: this map's AerialPathfindNoFlyZone pairs (pointers into m_map's trigger list)
 	if (options.start)
 	{
 		MapCacheEntry actual;
@@ -194,21 +212,13 @@ bool LiveGame::load(const Options &options, std::string *error)
 		if (!MapCache::validateStartPositions(actual, error)) return false;
 	}
 	m_report.mapIniErrors = cr.mapIni.errors;
+	m_report.mapIniErrors.insert(m_report.mapIniErrors.end(), mapAiErrors.begin(), mapAiErrors.end());
 	m_report.mapObjects = m_classified.report.objects;
 	m_report.classificationErrors = m_classified.report.errors;
 	m_report.classifiedFull = cr.fullObjects;
 	m_report.clientOnlyObjects = cr.clientOnly;
 	m_report.secondsMap = cr.secondsLoad + cr.secondsMapIni + cr.secondsBuild;
 	progress(2); // the map's INI and terrain are loaded (RW 0x62FAF1)
-
-	// the GameData / AIData / MultiplayerSettings values the object layer reads (an error when one is missing)
-	GameLogicSettings settings;
-	if (!GameLogicSettingsLoader::load(m_fs, settings, error))
-	{
-		return false;
-	}
-	// lane STEALTHFLY1: the map's own AIData (map.ini / solo.ini, RW 0x627224 / 0x627290), e.g. a MinFlightHeight; its errors join the map.ini's
-	GameLogicSettingsLoader::applyMapAIData(m_fs, MapClassification::mapDirectory(lowerName), settings, m_report.mapIniErrors);
 	std::uint32_t defaultCash = options.defaultStartingCash ? options.defaultStartingCash : settings.defaultStartingCash;
 	// lane RULES-1: RW Player::init 0x6B0578: with TheGameInfo (a started game) a player whose template has no money gets the InitialResources rule
 	// (TheGameInfo + 0x70), not GameData's DefaultStartingCash (GlobalData + 0xBB8, the branch without a game). A game with no rule block (-1: tests and
@@ -460,6 +470,7 @@ bool LiveGame::load(const Options &options, std::string *error)
 	}
 	m_shroud = std::make_unique<ShroudManager>(*m_logic);
 	m_shroud->init(m_vision.partitionCellSize, m_vision.unlookPersistFrames);
+	m_logic->taint().init(m_vision.partitionCellSize); // lane TAINTAREA-1: GameLogic::init RW 0x62CFEF (the same GameData cell size, RW 0xAD5660)
 	m_shroud->setDisplayLevels(m_vision.clearAlpha, m_vision.fogAlpha, m_vision.shroudAlpha);
 	m_shroud->setDisplayed(options.start != nullptr || options.campaign); // playable single-player maps retain unexplored shroud; bare viewers opt out
 	{
@@ -473,12 +484,14 @@ bool LiveGame::load(const Options &options, std::string *error)
 			return false;
 		}
 		m_shroud->setExtent(0.0f, 0.0f, maxX, maxY);
-		// TheTaintManager: GameData PartitionCellSize when the logic is made (GameLogicInit, 0x006C0810 with GlobalData + 0xD4), then the terrain's extent at
-		// size 0 (kept) when the map loads (0x006C0810 / 0x006C0820)
-		m_logic->taint().setExtent(0.0f, 0.0f, 0.0f, 0.0f, m_vision.partitionCellSize);
-		m_logic->taint().setExtent(0.0f, 0.0f, maxX, maxY);
 		// lane MODULES-2: RW 0x62FCC3 .. 0x62FCCD: ThePartitionManager gets the same extent (RW 0xA39030 -> 0xA3B450), before the map's objects exist
 		m_logic->partition().setRegion(0.0f, 0.0f, maxX, maxY);
+		// lane TAINTAREA-1: RW 0x62FCE2 .. 0x62FCFB: TheTaintManager's grid over the same extent (SetExtents RW 0xAD5660, size kept), then the visitor refresh
+		TaintManager::Region taintRegion;
+		taintRegion.hiX = maxX;
+		taintRegion.hiY = maxY;
+		m_logic->taint().setExtents(taintRegion, 0.0f);
+		m_logic->taint().refreshVisitor();
 	}
 	m_shroud->attach();
 	if (const Player *local = m_players->getLocalPlayer())
@@ -637,6 +650,9 @@ bool LiveGame::load(const Options &options, std::string *error)
 			return false;
 		}
 	}
+	// PORT-43: RW 0x631420 .. 0x631436 (inside GameLogic::startNewGame's tail helper RW 0x6311ED, called at RW 0x6315A7 after RW 0x6313A6 and before
+	// RW 0x6315E8): GameLogic + 0x118 = PowerLimit when Economy::isMultiplayerGame (RW 0x625456), else 1000 (RW 0x62A20D)
+	m_logic->initRankLevelLimit();
 	// lane BFME2CAMP1: RW 0x6315E8 -> RW 0x626423 (a campaign game, not a save's load) -> RW 0x5EC0C7 -> addCarryoverStuffToMap RW 0x5EBD76: after the
 	// computer players' AI (RW 0x6313A6), before the Create-a-Hero install (RW 0x6315F5)
 	if (options.campaign && options.campaignCarryover)

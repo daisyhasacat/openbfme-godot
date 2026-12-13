@@ -8,10 +8,12 @@
 // AIStateMachine::xfer (its states' ids must agree).
 
 #include "GameLogic/AI/AIAttack.h"
+#include "GameLogic/AI/AIAttackCharge.h"
 
 #include "GameLogic/AI/AIAttackMelee.h"
 #include "GameLogic/AI/AIXfer.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Object/Object.h"
 
 void AIAttackState::xfer(Xfer &x)
 {
@@ -56,8 +58,11 @@ void AIAttackState::xfer(Xfer &x)
 			throw XferException("ai attack: a horde attack machine saved for an AI that makes none");
 		}
 		break;
+	case MADE_CHARGE:
+		loaded = makeChargeAttackMachine(ai());
+		break;
 	default:
-		throw XferException("ai attack: an attack machine of kind " + std::to_string(made) + " (0 .. 4)");
+		throw XferException("ai attack: an attack machine of kind " + std::to_string(made) + " (0 .. 5)");
 	}
 	if (loaded)
 	{
@@ -69,24 +74,44 @@ void AIAttackState::xfer(Xfer &x)
 
 void AIAttackApproachState::xfer(Xfer &x)
 {
-	XferVersion v{ 1, 2 };
+	XferVersion v{ 1, 3 }; // 2: the wait of an owner that cannot move; 3 (lane APPROACHGIVEUP-1): the owner's position at the approach's start (RW + 0x58)
 	x.xferVersion(v);
 	xferMove(x, ai().mover(), m_move);
 	AIXfer::coord(x, m_prevVictimPos);
 	x.xferUnsignedInt(&m_approachFrame);
-	// OpenBFME approach retry state is authoritative (AIAttackApproachState::crc).
+	if (v.current == 2)
+	{
+		// Fork version 2 (the local port of the same give-up test, before upstream's lane APPROACHGIVEUP-1): the owner's XY, then the wait. Upstream's
+		// version 2 has no position; this fork never read upstream's version 2 layout.
+		Coord3D owner2d = *owner().getPosition();
+		x.xferReal(&owner2d.x);
+		x.xferReal(&owner2d.y);
+		x.xferBool(&m_waiting);
+		x.xferUnsignedInt(&m_waitFrame);
+		if (x.isLoading())
+		{
+			m_ownerPosition = owner2d; // INFERENCE: the z the fork did not save is the owner's current height
+		}
+		return;
+	}
 	if (v.current >= 2)
 	{
-		x.xferReal(&m_ownerPosition.x);
-		x.xferReal(&m_ownerPosition.y);
 		x.xferBool(&m_waiting);
 		x.xferUnsignedInt(&m_waitFrame);
 	}
 	else if (x.isLoading())
 	{
-		m_ownerPosition = {};
-		m_waiting = false;
+		m_waiting = false; // a version 1 save has no wait: a state loaded over a waiting one must not keep it
 		m_waitFrame = 0;
+	}
+	if (v.current >= 3)
+	{
+		AIXfer::coord(x, m_ownerPosition);
+	}
+	else if (x.isLoading())
+	{
+		// INFERENCE: a version 1 save predates the field; the owner's current position (the AI states load in obfme:AIWorld, after obfme:Objects) stands in for it
+		m_ownerPosition = *owner().getPosition();
 	}
 }
 

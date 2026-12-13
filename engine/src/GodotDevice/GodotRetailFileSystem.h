@@ -32,6 +32,10 @@ namespace godot
 
 struct W3DTextureCache;
 
+// Retail's application data folder (the base of gi.dat's UserDataLeafName folder, RW 0x644148): Godot's OS data folder on desktop; on mobile
+// (iOS / Android) the app's own data folder (iOS: its Documents), since the OS data folder there is outside the sandbox the app may write.
+String applicationDataDir();
+
 class RetailFileSystem : public RefCounted
 {
 	GDCLASS(RetailFileSystem, RefCounted)

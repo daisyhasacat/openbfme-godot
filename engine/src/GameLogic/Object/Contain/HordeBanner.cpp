@@ -29,6 +29,7 @@
 #include "Common/Thing/ModuleFactory.h"
 #include "Common/Thing/ThingFactory.h"
 #include "Common/Thing/ThingTemplate.h"
+#include "GameLogic/Combat/CombatNames.h"
 #include "GameLogic/Combat/ObjectWeapons.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/FXEvents.h"
@@ -48,6 +49,7 @@
 #include "GameLogic/SimMath.h"
 
 #include <algorithm>
+#include <cstring>
 #include <stdexcept>
 
 namespace

@@ -481,10 +481,11 @@ void AIStatCollector::xfer(Xfer &x)
 
 void SkirmishAIManager::xferState(Xfer &x, bool hooksInstalled)
 {
-	// Fork version 7 combines upstream enemy-cache state with fork extension state.
+	// Fork version 7 combines upstream enemy-cache state with fork extension state (and always carries the ARMY_BREAKER timer list).
 	// Version 8 appends upstream group tasks; fork version 7 has no task payload.
+	// Version 9 appends upstream's lane PORT-39 gatherer bookkeeping per AI; older fork versions load with none.
 	// Older upstream layouts share version numbers but differ in bytes.
-	XferVersion v{ 7, 8 };
+	XferVersion v{ 7, 9 };
 
 	x.xferVersion(v);
 	const bool loading = x.isLoading();
@@ -686,6 +687,17 @@ void SkirmishAIManager::xferState(Xfer &x, bool hooksInstalled)
 					AIXfer::inRange(ai->enemyIndex, -1, m_logic.players().getPlayerCount() - 1, "skirmish ai: the cached enemy player of an AI");
 				}
 			}
+			if (v.current >= 9)
+			{
+				// lane PORT-39 (version 9): the gatherer bookkeeping of RW 0x8F736E / 0x8F858E (AIPlayer + 0x46 / + 0x78 / + 0x7C)
+				x.xferBool(&ai->needsResourceGatherers);
+				x.xferInt(&ai->resourceGatherersWanted);
+				x.xferInt(&ai->resourceGatherersHave);
+				if (x.isLoading())
+				{
+					ai->hasSideInfo = ai->needsResourceGatherers;
+				}
+			}
 			AIXfer::inRange(ai->playerIndex, 0, m_logic.players().getPlayerCount() - 1, "skirmish ai: the player of an AI");
 			const Player *player = m_logic.players().getNthPlayer(ai->playerIndex);
 			if (!player)
@@ -882,11 +894,15 @@ void SkirmishAIManager::checkLoaded() const
 			throw XferException("skirmish ai: player " + std::to_string(t.first) + " has two spell book assist timers");
 		}
 	}
+	// lane PORT-196: the ARMY_BREAKER timers, one per casting player of the game (RW 0x9E9222 appends a player once, RW 0x9E9267)
 	std::set<int> broken;
 	for (const auto &t : m_armyBreakerTimers)
 	{
-		player(t.first, "skirmish ai: the player of an army breaker timer");
-		if (!broken.insert(t.first).second) throw XferException("skirmish ai: player " + std::to_string(t.first) + " has two army breaker timers");
+		player(t.first, "skirmish ai: the player of an ARMY_BREAKER timer");
+		if (!broken.insert(t.first).second)
+		{
+			throw XferException("skirmish ai: player " + std::to_string(t.first) + " has two ARMY_BREAKER timers");
+		}
 	}
 	// objects the AI keeps up to date with the object events (RW 0x6A9D9C / 0x6A99CB): a request's producer, the free dozers, the dozer and unit
 	// factories, the player info records' lists. They must be objects of the loaded game

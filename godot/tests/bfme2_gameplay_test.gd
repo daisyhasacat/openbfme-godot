@@ -13,7 +13,7 @@ func _run() -> void:
 	assert(mounted.ok, str(mounted))
 	assert(not fs.is_bfme1())
 	assert(not fs.is_shell_source())
-	assert(mounted.stops == PackedStringArray(["[S-5150] BFME2 1.06 gameplay loads BFME2-only data on the shared simulation; BFME2 versus RotWK runtime differences are not fully verified"]))
+	assert(mounted.stops == PackedStringArray(["[S-5152] BFME2 1.06 gameplay loads BFME2-only data on the shared simulation; BFME2 versus RotWK runtime differences are not fully verified"]))
 	assert(not mounted.mounted.is_empty())
 	for archive in mounted.mounted:
 		assert(archive.install == "bfme2", str(archive))

@@ -207,8 +207,9 @@ bool Build_Mesh_Render_Data(const MeshModelClass &mesh, MeshRenderData &out, std
 	}
 	else if (!mesh.Influences.empty())
 	{
-		// BFME1 rigid meshes (GDAKNIGHT.FORGED_BLADE, RUROYALGRD_SKN.FORGED_BLADE) keep the exporter's influence chunk; a rigid mesh follows
-		// its sub object's pivot and the influences are not read (header)
+		// BFME1's exported rigid forged-blade meshes retain influences. Rigid geometry follows its HLOD pivot,
+		// not the skin stream (Open-BFME-1 MeshGeometryLoading.cpp::read_vertex_influences, VA 0x00925380).
+		// Presentation compatibility from fork main; count ignored data rather than silently discarding it.
 		out.IgnoredInfluences = mesh.Influences.size();
 	}
 	if (!mesh.Tangents.empty())

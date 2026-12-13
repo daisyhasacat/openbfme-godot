@@ -30,9 +30,10 @@
 #include "GameLogic/FXEvents.h"
 #include "GameLogic/CreateAHeroSystem.h"
 #include "GameLogic/GameLogic.h"
-#include "GameLogic/Map/TaintManager.h"
+#include "GameLogic/System/TaintManager.h"
 #include "GameLogic/HeroSystem.h"
 #include "GameLogic/Module/ActiveBody.h"
+#include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/AI/AIGuard.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/ExitInterface.h"
@@ -959,11 +960,14 @@ void AttributeModifierAuraUpdate::affect(Object &o, const Pulse &pulse)
 	}
 	if (d->m_requiredConditions & 6u)
 	{
-		// RW 0x89F1F8 .. 0x89F271 (BFME2 AttributeModifierAuraUpdateUpdate.cpp, TheTaintManager 0x006C0850): TAINT (bit 2) needs the cell under the object on
-		// the taint side (2), else ELVEN_WOOD (bit 4) on the elven wood side (1); a cell with an owner needs that object alive and not an enemy of this one
+		// lane TAINTAREA-1: RW 0x89F200 .. 0x89F273 (RotWK) = BFME2 objectAuraUpdate 0x49B98A (AttributeModifierAuraUpdate.cpp:366-389), the same rule in
+		// both editions: TAINT (bit 2) needs TheTaintManager's query at the object's position (RW 0xAD49B0, the owner preset to -1) to be 2; otherwise
+		// ELVEN_WOOD (bit 4) needs 1. An owner of -1 passes; else the owner object (findObjectByID RW 0x449681) must exist and its relationship to the
+		// object (Object::getRelationship RW 0x68D7AB / BFME2 0x68D156) must not be ENEMIES (0)
 		int owner = -1;
-		const int side = logic.taint().sideAt(o.getPosition()->x, o.getPosition()->y, &owner);
-		if (side != ((d->m_requiredConditions & 2u) ? 2 : 1))
+		const Coord3D *at = o.getPosition();
+		const int value = logic.taint().getTaintAt(at->x, at->y, &owner);
+		if (value != ((d->m_requiredConditions & 2u) ? (int)TaintManager::VALUE_TAINT : (int)TaintManager::VALUE_ELVEN_WOOD))
 		{
 			return;
 		}
@@ -999,6 +1003,23 @@ void AttributeModifierAuraUpdate::affect(Object &o, const Pulse &pulse)
 	if (!d->m_bonusName.empty())
 	{
 		o.addAttributeModifier(d->m_bonusName, -1); // RW 0x68F1A8
+	}
+}
+
+// RW 0x89EE67 (BFME2 AttributeModifierAuraUpdateDtor.cpp:91, tier A), lane TAINTAREA-1: the destructor of the module of a KindOf TAINT object (template
+// + 0x11B bit 0 = KindOf 152) calls TheTerrainLogic's radius clear (RW 0x683393) with the object's position (+ 0x38), the data's Range (+ 0x1C) and the
+// object's id (+ 0x74): the cells it painted turn neutral. GameLogic runs it where retail deletes the object (processDestroyList)
+void AttributeModifierAuraUpdate::onDeleteClearTaint()
+{
+	Object *obj = getObject();
+	static const int kTaint = ObjectTemplateInfoBuilder::kindOfIndex("TAINT");
+	if (kTaint < 0)
+	{
+		throw std::logic_error("AttributeModifierAuraUpdate: the KindOf name TAINT is not known");
+	}
+	if (obj->isKindOf((unsigned)kTaint))
+	{
+		obj->logic().clearTaintArea(*obj->getPosition(), m_data->m_range, (int)obj->getID());
 	}
 }
 
@@ -1287,6 +1308,45 @@ void BuildableHeroListUpgrade::upgradeImplementation()
 		player->heroes().addPurchase(*tt);
 	}
 	// (RW 0x8BC4F3: TheControlBar + 0x28 = 1, the control bar refresh; RW 0x8D28F1 the custom anim of the mux)
+}
+
+// RW 0x008BC5CB (UpgradeMux slot 8)
+void BuildableHeroListUpgrade::processUpgradeRemoval()
+{
+	Object *obj = getObject();
+	Player *player = obj ? obj->getControllingPlayer() : nullptr;
+	if (!player || !player->getPlayerTemplate())
+	{
+		return;
+	}
+	GameLogic &logic = obj->logic();
+	for (const std::string &name : player->getPlayerTemplate()->m_buildableRingHeroesMP) // template + 0x198
+	{
+		const ThingTemplate *tt = logic.things().findTemplate(name); // RW 0x6D1305
+		if (!tt)
+		{
+			logic.reportError("BuildableHeroListUpgrade: BuildableRingHeroesMP name '" + name + "' is no template");
+			continue;
+		}
+		// RW 0x008BC519: schedule cancellation of this hero on every player FS_FACTORY (template + 0x10F & 0x80) with queued entries
+		for (Object *cand = logic.getFirstObject(); cand; cand = cand->getNextObject())
+		{
+			if (cand->isDestroyed() || cand->getControllingPlayer() != player || !cand->isKindOfName("FS_FACTORY"))
+			{
+				continue;
+			}
+			if (ProductionUpdateInterface *prod = cand->getProductionUpdate())
+			{
+				if (prod->getProductionCount() > 0)
+				{
+					prod->cancelUnitCreateByTemplate(tt, false); // slot 13, RW 0x008A30A0
+				}
+			}
+		}
+		player->heroes().removePurchase(*tt); // RW 0x0078138B
+	}
+	// (RW 0x8BC624: TheControlBar + 0x28 = 1, the control bar refresh)
+	setCustomAnim(false); // RW 0x008D28F9
 }
 
 void HeroModules::registerAll(ModuleFactory &modules)

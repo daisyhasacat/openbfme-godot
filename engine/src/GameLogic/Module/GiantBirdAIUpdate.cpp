@@ -170,38 +170,24 @@ GiantBirdAIUpdate *birdOf(Object *o)
 	return o ? dynamic_cast<GiantBirdAIUpdate *>(o->getAIUpdateInterface()) : nullptr;
 }
 
-// RW 0x690BD2 with no label, mode 1 and a seed (the geometry's random contact point): stop S-362's approximation (the geometry centre), the seed drawn
-Coord3D seededContactPoint(Object &victim, int line)
-{
-	GameLogic &logic = victim.logic();
-	(void)logic.random().getValue(0, 12345678, kGiantBirdCpp, line); // GetGameLogicRandomValue(0, 0xBC614E)
-	Coord3D aim = *victim.getPosition();
-	aim.z = SimMath::addf32(aim.z, SimMath::mulf32(CombatQueries::geometry(victim).height, 0.5f));
-	return aim;
-}
-
-// the victim's contact point of the swoop / attack states: the AI's labelled point (RW 0x667C76), else the seeded one (RW 0x690BD2 at `line`)
+// the victim's contact point of the swoop / attack states: the AI's labelled point (RW 0x667C76), else Object::getWorldspaceBestContactPoint with no label, mode 1
+// and a logic-random seed (RW 0x690BD2 -> GeometryInfo::getBestContactPoint RW 0xAD3340: the target's highest GeometryContactPoint, z clamped to its geometry height,
+// back to the world). RW 0x76B711 .. 0x76B721 is the attack state's fallback: push 0 (no skip), push 0x37B (the seed), push 0xC2E120 (the file name), push 0xBC614E
+// (the top of GetGameLogicRandomValue's range) and call; the swoop's on-enter (line 0x254) and update (line 0x294) reach the same call. The seed value is drawn and
+// dropped exactly as RW does, so the logic random stays in step.
 // RW 0x667C76 with `preferred` false runs GeometryInfo::getBestContactPoint's overlap test (RW 0xAD2CE0: the target's shapes against the static point geometry
-// RW 0xDF1EA8 at the label's point; ported by lane AIMAIM-1). A logic error left (another mode, S-1281) makes the bird take the seeded contact point, as RW
-// does for a target without the label, and the world's report carries S-1281
+// RW 0xDF1EA8 at the label's point; ported by lane AIMAIM-1).
 Coord3D contactPointOn(AIUpdateInterface &ai, Object &victim, int line)
 {
 	Coord3D pos;
-	bool found = false;
-	try
-	{
-		found = ai.findNearestLabeledContactPointOnTarget(victim, pos, *ai.getObject()->getPosition(), false);
-	}
-	catch (const std::logic_error &)
-	{
-		static const std::string stop = "[S-1281] GiantBirdAIUpdate: the labelled contact point (SpecialContactPoints, RW 0x667C76) asked a getBestContactPoint "
-		                                "mode that is not ported: the seeded contact point is used";
-		ai.world().noteStop(stop.c_str());
-		found = false;
-	}
+	bool found = ai.findNearestLabeledContactPointOnTarget(victim, pos, *ai.getObject()->getPosition(), false);
 	if (!found)
 	{
-		pos = seededContactPoint(victim, line);
+		(void)victim.logic().random().getValue(0, 12345678, kGiantBirdCpp, line); // GetGameLogicRandomValue(0, 0xBC614E), RW 0x76B721
+		if (!ObjectGeometry::worldspaceBestContactPoint(victim, *ai.getObject()->getPosition(), "", 1, false, pos))
+		{
+			pos = *victim.getPosition(); // unreachable: mode 1 answers true (RW 0xAD3373 `mov al, 1`)
+		}
 	}
 	return pos;
 }
@@ -728,8 +714,7 @@ public:
 private:
 	static bool GarrisonRulesIsMobile(const Object &o)
 	{
-		static const int kImmobile = names().immobile;
-		return !isKind(o, kImmobile); // RW 0x690E97 (its IMMOBILE test: stop S-1920)
+		return GarrisonRules::isMobile(o); // RW 0x690E97
 	}
 	// RW 0x76E154 (BFME2 rva0036C438): ABOUT_TO_HIT goes; the victim's aim point (bone, else the contact point at line 0x294); within 4 speeds of the
 	// victim ABOUT_TO_HIT is set; when the aim point moved over 10 (or forced) and the victim is within 8 speeds or moved more than that, the swoop's point
@@ -1264,6 +1249,7 @@ public:
 				m_sub->setGoalObject(target->getID());
 				m_sub->setState(10);
 				ai.setCommandSource(CMD_FROM_AI);
+				ai.setVictimAutoAcquired(); // lane APPROACHGIVEUP-1: RW 0x76B428, AI + 0x3C7 = 1
 				return STATE_CONTINUE;
 			}
 		}
@@ -1750,7 +1736,7 @@ bool GiantBirdAIUpdate::routeCommand(const RoutedCommand &c)
 		return true;
 	}
 	m_deferredValid = false; // RW 0x76D9CF: + 0x494 (AI + 0x4B4) = -1
-	const bool mobile = !isKind(o, names().immobile); // RW 0x690E97 (its IMMOBILE test, S-1920)
+	const bool mobile = GarrisonRules::isMobile(o); // RW 0x690E97, read by each command's body (RW 0x769FF7 at 0x76A004, 0x76A04A, 0x76A0E6, 0x76A139)
 	switch (c.type)
 	{
 	case 0:
@@ -1829,7 +1815,7 @@ bool GiantBirdAIUpdate::routeCommand(const RoutedCommand &c)
 void GiantBirdAIUpdate::followWaypointPath(int first, bool asTeam, CommandSourceType source)
 {
 	Object &o = *getObject();
-	if (o.isEffectivelyDead() || isKind(o, names().immobile)) // RW 0x76D86A (+ 0x458 bit 0), RW 0x690E97 (its IMMOBILE test, S-1920)
+	if (o.isEffectivelyDead() || !GarrisonRules::isMobile(o)) // RW 0x76D86A (+ 0x458 bit 0), RW 0x690E97 at 0x76D86B
 	{
 		return;
 	}
@@ -1919,7 +1905,7 @@ void GiantBirdAIUpdate::privateFollowPath(const std::vector<Coord3D> &path, Obje
 	{
 		return;
 	}
-	if (isKind(*getObject(), names().immobile)) // RW 0x690E97 (S-1920)
+	if (!GarrisonRules::isMobile(*getObject())) // RW 0x690E97 at 0x76B49D
 	{
 		return;
 	}
@@ -1973,7 +1959,7 @@ void GiantBirdAIUpdate::faceTowards(const Coord3D &pos, CommandSourceType source
 	wakeUpNow(); // INFERENCE: RW 0x76AB4E does not wake the AI; the port's commands do (startCommand)
 }
 
-// AI vslot 0x84 (RW 0x76D659; BFME2 decomp GiantBirdAIUpdatePrivateFollowPathAppend.cpp, tier B edited): the loop flag cleared; following a path (0x3F6) with
+// AI vslot 0x84 (RW 0x76D659; BFME2 decomp GiantBirdAIUpdate.cpp privateFollowPathAppend, tier B edited): the loop flag cleared; following a path (0x3F6) with
 // points left: the point is appended (RW 0x75536B); else a new path: in a flight state (0x3E9 .. 0x400 but the attack states 0x3ED / 0x3F4) from the machine's
 // goal position through the point, otherwise the point alone, through vslot 0x78 with no ignored obstacle
 void GiantBirdAIUpdate::privateFollowPathAppend(const Coord3D &pos, CommandSourceType source)

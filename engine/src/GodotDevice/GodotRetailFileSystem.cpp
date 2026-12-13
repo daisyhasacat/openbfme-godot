@@ -47,6 +47,12 @@
 namespace godot
 {
 
+String applicationDataDir()
+{
+	OS *os = OS::get_singleton();
+	return os->has_feature("mobile") ? os->get_user_data_dir() : os->get_data_dir();
+}
+
 namespace
 {
 
@@ -65,7 +71,7 @@ std::string toNative(const String &s)
 // RW 0x70254F's "Maps"); "" + `error` when the install's gi.dat cannot be read
 std::string userMapFolderOf(const std::string &rotwkRoot, std::string &error)
 {
-	const std::string userData = UserDataFolder::userDataFolderOfInstall(rotwkRoot, toNative(OS::get_singleton()->get_data_dir()), '/', nullptr, &error);
+	const std::string userData = UserDataFolder::userDataFolderOfInstall(rotwkRoot, toNative(applicationDataDir()), '/', nullptr, &error);
 	return userData.empty() ? std::string() : UserDataFolder::userMapFolder(userData);
 }
 }
@@ -466,7 +472,7 @@ Dictionary RetailFileSystem::mount_bfme2_path(const String &root)
           m_lastError = modErrors[0];
         }
         PackedStringArray stops;
-	stops.push_back("[S-5150] BFME2 1.06 gameplay loads BFME2-only data on the shared simulation; BFME2 versus RotWK runtime differences are not fully verified");
+	stops.push_back("[S-5152] BFME2 1.06 gameplay loads BFME2-only data on the shared simulation; BFME2 versus RotWK runtime differences are not fully verified");
 	result["stops"] = stops;
 	return result;
 }
@@ -1022,6 +1028,10 @@ Dictionary RetailFileSystem::mountFrom(const std::string &rotwkRoot, const std::
 			std::unique_ptr<Win32BIGFileSystem> merged = std::make_unique<Win32BIGFileSystem>();
 			ModMountOptions overlayOptions;
 			overlayOptions.md5CachePath = toNative(ProjectSettings::get_singleton()->globalize_path("user://mod-md5-cache.tsv"));
+			for (const ModEngineFeatures::LeftOutArchive &l : ModEngineFeatures::leftOutArchives()) // lane MODS-3: activated above
+			{
+				overlayOptions.leftOut.emplace_back(l.path, l.why);
+			}
 			std::vector<std::string> folders;
 			for (int64_t i = 0; i < m_installModArgs.size(); ++i)
 			{
@@ -1170,7 +1180,7 @@ void RetailFileSystem::mountMods(const std::string &rotwkRoot, PackedStringArray
 			const std::string leaf = UserDataFolder::leafName(bytes, &leafError);
 			if (!leaf.empty())
 			{
-				userData = UserDataFolder::userDataFolder(toNative(OS::get_singleton()->get_data_dir()), leaf, '/');
+				userData = UserDataFolder::userDataFolder(toNative(applicationDataDir()), leaf, '/');
 			}
 		}
 	}

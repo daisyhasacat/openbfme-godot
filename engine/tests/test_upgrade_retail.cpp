@@ -28,6 +28,7 @@
 #include "GameClient/DrawableManager.h"
 #include "GameLogic/SkirmishAI/AIFortification.h"
 #include "GameLogic/SkirmishAI/SkirmishAIData.h"
+#include "GameClient/ClientEvents.h"
 #include "GameClient/MapCreationHooks.h"
 #include "GameClient/MapObjectDrawables.h"
 #include "Libraries/WWVegas/WW3D2/assetmgr.h"

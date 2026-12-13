@@ -90,6 +90,9 @@ TEST_CASE("wall symmetry: Shift previews and dispatches both spans, release rest
     Rig r;
     r.load("Object SymmetrySegment\n KindOf = STRUCTURE IMMOBILE WALL_SEGMENT\n BuildCost = 10\n Geometry = BOX\n GeometryMajorRadius = 10\n GeometryMinorRadius = 20\n GeometryHeight = 10\nEnd\n"
         "ChildObject SymmetryBuildHub SymmetryHub\n BuildCost = 20\n Geometry = BOX\n GeometryMajorRadius = 10\n GeometryMinorRadius = 20\n GeometryHeight = 10\n Behavior = WallHubBehavior Hub\n SegmentTemplateName = SymmetrySegment\n DefaultSegmentTemplateName = SymmetrySegment\n HubCapTemplateName = SymmetryBuildHub\n BuilderRadius = 20\n End\nEnd\n");
+    // lane BUILDCLEAR-1 (RW 0x796C66): a WALL_HUB build is legal only within its MaxBuildoutDistance of one of the player's COMMANDCENTERs
+    r.load("Object SymmetryCommandCenter\n KindOf = STRUCTURE IMMOBILE COMMANDCENTER\nEnd\n");
+    r.make("SymmetryCommandCenter", r.teamOf("Alice"))->setPosition(r.castle->getPosition());
     auto *left = r.make("SymmetryBuildHub", r.teamOf("Alice"));
     auto *right = r.make("SymmetryBuildHub", r.teamOf("Alice"));
     left->setPosition(r.left->getPosition()); right->setPosition(r.right->getPosition());

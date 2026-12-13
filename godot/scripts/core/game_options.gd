@@ -9,11 +9,13 @@ const FREE_CAMERA_KEY := "OpenBFMEFreeCamera"
 
 
 ## The game's user data folder. Godot puts a project without a custom folder under <data dir>/godot/app_userdata/<name> on Linux and
-## <data dir>/Godot/app_userdata/<name> on Windows and macOS. OPENBFME_GAME_USER_DIR overrides it (tests, portable setups).
+## <data dir>/Godot/app_userdata/<name> on Windows and macOS; on mobile it is the app's own data folder. OPENBFME_GAME_USER_DIR overrides it (tests, portable setups).
 static func game_user_dir() -> String:
 	var forced := OS.get_environment("OPENBFME_GAME_USER_DIR")
 	if forced != "":
 		return forced
+	if OS.has_feature("mobile"):
+		return OS.get_user_data_dir() # iOS / Android: the app's own data folder (iOS: its Documents); the OS data folder is outside the sandbox
 	var godot_dir := "godot" if OS.get_name() in ["Linux", "FreeBSD", "NetBSD", "OpenBSD", "BSD"] else "Godot"
 	return OS.get_data_dir().path_join(godot_dir).path_join("app_userdata").path_join("OpenBFME")
 

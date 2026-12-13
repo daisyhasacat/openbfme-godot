@@ -949,4 +949,4 @@ The existing Rise of the Witch-king choice retains its saved selection.
 The command-line selection is `--game=bfme2-106`; installation discovery uses
 the remembered BFME2 folder or `BFME2_INSTALL`. Standard RotWK online joins
 cannot use this selection. The shared simulation still has unverified
-BFME2/RotWK differences, recorded as S-5150; retail parity is not claimed.
+BFME2/RotWK differences, recorded as S-5152; retail parity is not claimed.

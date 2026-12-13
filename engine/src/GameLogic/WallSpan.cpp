@@ -393,9 +393,12 @@ bool WallSpan::plan(GameLogic &logic, Object &hub, const Coord3D &start, const C
         };
         clearCastleJunction(sourceCastle);
         clearCastleJunction(targetCastle);
-		int code = (int)BuildPlacement::isLocationLegalToBuild(logic, p, tt, angle, ignoreCollision ? (0x55 & ~LLF_NO_OBJECT_OVERLAP) : 0x55, &hub, nullptr, collisionIgnored);
+		// RotWK's plan passes 0x55 (lane BUILDCLEAR-1, RotWK numbering: terrain, object overlap, the unread 0x10, no exit test); the port asks the terrain bit by the
+		// separate call below, whose codes feed its cliff-cap inference (S-657), so this one is 0x54
+		const unsigned plan = 0x55u & ~(unsigned)LLF_TERRAIN_RESTRICTIONS;
+		int code = (int)BuildPlacement::isLocationLegalToBuild(logic, p, tt, angle, ignoreCollision ? (plan & ~(unsigned)LLF_NO_OBJECT_OVERLAP) : plan, &hub, nullptr, collisionIgnored);
 		if(trebuchetEnd && !ignoreCollision && code==LBC_OBJECTS_IN_THE_WAY)
-			code=(int)BuildPlacement::isLocationLegalToBuild(logic,p,tt,angle,0x55,endHub,owner,&ignored);
+			code=(int)BuildPlacement::isLocationLegalToBuild(logic,p,tt,angle,plan,endHub,owner,&ignored);
 		if (!centres.empty())
 		{
 			bool near = false;

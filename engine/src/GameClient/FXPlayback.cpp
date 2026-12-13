@@ -200,6 +200,16 @@ FXServices &FXPlayback::services()
 
 std::vector<std::string> FXPlayback::loadRetailData()
 {
+	return loadRetailData(nullptr);
+}
+
+std::vector<std::string> FXPlayback::loadRetailData(const INIMacroTable &macrosBeforeFX)
+{
+	return loadRetailData(&macrosBeforeFX);
+}
+
+std::vector<std::string> FXPlayback::loadRetailData(const INIMacroTable *macrosBeforeFX)
+{
 	std::vector<std::string> errors;
 	auto run = [&](const char *what, auto &&fn) {
 		try
@@ -215,22 +225,29 @@ std::vector<std::string> FXPlayback::loadRetailData()
 			errors.push_back(std::string(what) + ": " + e.what());
 		}
 	};
-	// retail defines its #define macros in gamedata.ini before any other content file loads (spec ini-and-object-model 3.4)
-	run("GameData.ini macros", [&] {
-		INI ini(m_iniEnv);
-		ini.preprocessFile("Data\\INI\\GameData.ini", INI_LOAD_OVERWRITE);
-	});
-	// and in the files TheWritableGlobalData loads after it (SubsystemInitOrder.cpp, RW 0x63B02F-0x63B0CF), which retail reads before the
-	// FX: their #define macros are global too (lane MODS-1: RJ RotWK defines its macros in an include of Data\INI\Default\Water.ini)
-	for (const char *file : { "Data\\INI\\Default\\Water.ini", "Data\\INI\\Water.ini", "Data\\INI\\Default\\Fire.ini", "Data\\INI\\Fire.ini",
-			 "Data\\INI\\Default\\Environment.ini", "Data\\INI\\Environment.ini" })
+	if (macrosBeforeFX)
 	{
-		if (!m_iniEnv.fileSystem || !m_iniEnv.fileSystem->doesFileExist(file))
-			continue;
-		run(file, [&] {
+		m_iniEnv.macros = *macrosBeforeFX;
+	}
+	else
+	{
+		// retail defines its #define macros in gamedata.ini before any other content file loads (spec ini-and-object-model 3.4)
+		run("GameData.ini macros", [&] {
 			INI ini(m_iniEnv);
-			ini.preprocessFile(file, INI_LOAD_OVERWRITE);
+			ini.preprocessFile("Data\\INI\\GameData.ini", INI_LOAD_OVERWRITE);
 		});
+		// and in the files TheWritableGlobalData loads after it (SubsystemInitOrder.cpp, RW 0x63B02F-0x63B0CF), which retail reads before the
+		// FX: their #define macros are global too (lane MODS-1: RJ RotWK defines its macros in an include of Data\INI\Default\Water.ini)
+		for (const char *file : { "Data\\INI\\Default\\Water.ini", "Data\\INI\\Water.ini", "Data\\INI\\Default\\Fire.ini", "Data\\INI\\Fire.ini",
+				 "Data\\INI\\Default\\Environment.ini", "Data\\INI\\Environment.ini" })
+		{
+			if (!m_iniEnv.fileSystem || !m_iniEnv.fileSystem->doesFileExist(file))
+				continue;
+			run(file, [&] {
+				INI ini(m_iniEnv);
+				ini.preprocessFile(file, INI_LOAD_OVERWRITE);
+			});
+		}
 	}
 	run("FXParticleSystem.ini", [&] {
 		INI ini(m_iniEnv);

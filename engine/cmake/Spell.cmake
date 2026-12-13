@@ -16,8 +16,7 @@ set(OPENBFME_SPELL_SOURCES
     src/GameLogic/Module/SpellBookPowers.cpp
     src/GameLogic/Module/SpellEffectModules.cpp
     # lane SPELL-3
-    src/GameLogic/Map/TerrainTrees.cpp
-    src/GameLogic/Map/TaintManager.cpp) # TheTaintManager (S-6110)
+    src/GameLogic/Map/TerrainTrees.cpp)
 
 # lane SPELL-2: the spell book screens' engine side (client: sim_policy.json excludes it)
 set(OPENBFME_SPELL_CLIENT_SOURCES

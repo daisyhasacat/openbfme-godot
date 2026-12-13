@@ -9,6 +9,7 @@
 #include <godot_cpp/classes/file_access.hpp>
 #include <godot_cpp/classes/image_texture.hpp>
 #include <godot_cpp/classes/input.hpp>
+#include <godot_cpp/classes/os.hpp>
 #include <godot_cpp/variant/color.hpp>
 #include <godot_cpp/variant/utility_functions.hpp>
 
@@ -48,6 +49,12 @@ void GodotMouse::loadCursorTable(ArchiveFileSystem &fs, const String &installRoo
 	if (root.empty())
 	{
 		m_cursorErrors.push_back("cursor install root is empty");
+	}
+	// Mobile (iOS / Android): Godot's display server there has no custom cursor shape, so the cursor images are never shown and are not
+	// loaded; the iOS download's compact data set leaves data/cursors out. Mouse.ini is still parsed and checked below.
+	if (OS::get_singleton()->has_feature("mobile"))
+	{
+		m_cursorDir.clear();
 	}
 
 	std::vector<std::uint8_t> ini;

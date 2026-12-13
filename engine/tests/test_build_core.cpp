@@ -15,6 +15,7 @@
 #include "GameClient/MessageStream/PlaceEventTranslator.h"
 #include "GameClient/MessageStream/MetaEvent.h"
 #include "GameClient/MessageStream/MessageStream.h"
+#include "FlatTerrainTestUtil.h"
 
 #include "Common/StateHash.h"
 #include "GameLogic/BitFlags.h"
@@ -85,7 +86,9 @@ struct BuildFx : ProdWorld
 	Object *plot = nullptr;
 	GameLogicDispatch dispatch;
 	BuildCommands commands;
-	BuildFx() : dispatch(*logic)
+	flatterrain::Flat flat; // lane BUILDCLEAR-1: the castle unpack (0x105) and the wall span (0x55) test terrain restrictions (RW 0x796A9A)
+	~BuildFx() { logic->reset(); } // the objects leave the pathfinder before the AIWorld goes
+	BuildFx() : dispatch(*logic), flat(*this, 300)
 	{
 		load(kBuildObjects);
 		load(kBuildCommands);
@@ -645,15 +648,17 @@ TEST_CASE("build rate: RebuildWhenDead - a dead structure kept by KeepObjectDie 
 
 namespace
 {
+// lane BUILDCLEAR-1: the segment is a WALL_SEGMENT, as retail's segments are (campsandcastles.ini): RW 0x796EE9 then ignores the hub that builds it
 std::string wallObjects(const char *stagger)
 {
-	return std::string("Object WallSeg\n  KindOf = STRUCTURE SELECTABLE IMMOBILE\n  BuildCost = 10\n  BuildTime = 2.0\n  Geometry = BOX\n  GeometryMajorRadius = 20\n  GeometryMinorRadius = 20\n  GeometryHeight = 10\n"
+	return std::string("Object WallSeg\n  KindOf = STRUCTURE SELECTABLE IMMOBILE WALL_SEGMENT\n  BuildCost = 10\n  BuildTime = 2.0\n  Geometry = BOX\n  GeometryMajorRadius = 20\n  GeometryMinorRadius = 20\n  GeometryHeight = 10\n"
 		"  Behavior = GettingBuiltBehavior ModuleTag_GB\n  End\n  Body = ActiveBody ModuleTag_Body\n    MaxHealth = 100\n    MaxHealthDamaged = 50\n    MaxHealthReallyDamaged = 10\n  End\nEnd\n"
 		"Object WallHubT\n  KindOf = STRUCTURE SELECTABLE IMMOBILE WALL_HUB\n  BuildCost = 20\n  BuildTime = 2.0\n  Geometry = BOX\n  GeometryMajorRadius = 20\n  GeometryMinorRadius = 20\n  GeometryHeight = 10\n"
 		"  Behavior = GettingBuiltBehavior ModuleTag_GB\n  End\n  Body = ActiveBody ModuleTag_Body\n    MaxHealth = 100\n    MaxHealthDamaged = 50\n    MaxHealthReallyDamaged = 10\n  End\n"
 		"  Behavior = WallHubBehavior ModuleTag_WH\n    Options = OPTION_ONE\n    SegmentTemplateName = WallSeg\n    HubCapTemplateName = WallHubT\n    DefaultSegmentTemplateName = WallSeg\n"
 		"    BuilderRadius = 20\n    StaggeredBuildFactor = ") + stagger + "\n  End\nEnd\n"
-		"Object ImmDozer\n  KindOf = STRUCTURE IMMOBILE DOZER\nEnd\nObject Walker\n  KindOf = INFANTRY\nEnd\n";
+		"Object ImmDozer\n  KindOf = STRUCTURE IMMOBILE DOZER\nEnd\nObject Walker\n  KindOf = INFANTRY\nEnd\n"
+		"Object WallCC\n  KindOf = STRUCTURE IMMOBILE COMMANDCENTER\nEnd\n";
 }
 
 struct WallFx : BuildFx
@@ -667,6 +672,10 @@ struct WallFx : BuildFx
 		logic->settings().maxLineBuildObjects = 50;
   AIWorldConfig config;config.pathfind=pathtest::testConfig();
   ai=std::make_unique<AIWorld>(*logic,config,macros);ai->attach();ai->newMap(terrain);
+		// lane BUILDCLEAR-1: a WALL_HUB build (the hub caps) is legal within its MaxBuildoutDistance of one of the player's COMMANDCENTERs (RW 0x796C66)
+		Object *cc = make("WallCC", teamOf("Alice"));
+		Coord3D c{ 200.0f, 200.0f, 0.0f };
+		cc->setPosition(&c);
 	}
 	Object *hubAt(float x, float y)
 	{
@@ -880,20 +889,20 @@ TEST_CASE("construction: optional neutral scenery clearing preserves capturable 
 	CHECK_FALSE(ConstructionSite::isNeutralDecoration(*f.logic,*decoration));
 	auto building=f.w.get("NewBuilding"); REQUIRE(building);
 	position.x=100;
-	CHECK_FALSE(BuildPlacement::isLocationClearOfObjects(*f.logic,position,*building,0,nullptr,LLF_NO_OBJECT_OVERLAP));
+	CHECK_FALSE(BuildPlacement::isLocationClearOfObjects(*f.logic,position,*building,0,nullptr,LLF_NO_OBJECT_OVERLAP,false));
 	f.logic->settings().clearNeutralDecorations = true;
 	CHECK(ConstructionSite::isNeutralDecoration(*f.logic,*decoration));
 	CHECK_FALSE(ConstructionSite::isNeutralDecoration(*f.logic,*capturable));
 	CHECK_FALSE(ConstructionSite::isNeutralDecoration(*f.logic,*owned));
 	CHECK_FALSE(ConstructionSite::isNeutralDecoration(*f.logic,*functional));
 	position.x=100;
-	CHECK(BuildPlacement::isLocationClearOfObjects(*f.logic,position,*building,0,nullptr,LLF_NO_OBJECT_OVERLAP));
+	CHECK(BuildPlacement::isLocationClearOfObjects(*f.logic,position,*building,0,nullptr,LLF_NO_OBJECT_OVERLAP,false));
 	CHECK_FALSE(decoration->isDestroyed()); // preview leaves scenery intact
 	CHECK(ConstructionSite::clearSiteForFoundation(*f.logic,*building,position,0)==1);
 	CHECK(decoration->isDestroyed());
 	CHECK_FALSE(capturable->isDestroyed()); CHECK_FALSE(owned->isDestroyed());
 	position.x=200;
-	CHECK_FALSE(BuildPlacement::isLocationClearOfObjects(*f.logic,position,*building,0,nullptr,LLF_NO_OBJECT_OVERLAP));
+	CHECK_FALSE(BuildPlacement::isLocationClearOfObjects(*f.logic,position,*building,0,nullptr,LLF_NO_OBJECT_OVERLAP,false));
 	f.logic->settings().clearNeutralDecorations = false;
 	CHECK_FALSE(ConstructionSite::isNeutralDecoration(*f.logic,*owned));
 }
