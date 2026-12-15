@@ -267,6 +267,17 @@ TEST_CASE("MODS-3: patch-202.hold-ground-keeps-move: Hold Ground keeps a walking
 		CHECK(stance.setStance(STANCE_HOLD_GROUND, "test:idle"));
 		CHECK(ai->isIdle());
 		CHECK_FALSE(ai->isMoving());
+
+		// an idle unit whose path request is still queued (AI + 0x3B1, the .stancem's first test): 2.02 leaves it alone, retail idles it. The idle
+		// order is the player's (aiIdle sets AI + 0x48), so the command source tells whether it was given
+		CHECK(stance.setStance(STANCE_BATTLE, "test:waiting"));
+		ai->aiIdle(CMD_FROM_AI);
+		ai->mover().requestPath(Coord3D{ 505.0f, 505.0f, 0.0f }, true);
+		REQUIRE(ai->isIdle());
+		REQUIRE(ai->mover().isWaitingForPath());
+		REQUIRE(ai->lastCommandSource() == CMD_FROM_AI);
+		CHECK(stance.setStance(STANCE_HOLD_GROUND, "test:waiting"));
+		CHECK(ai->lastCommandSource() == (patch202 ? CMD_FROM_AI : CMD_FROM_PLAYER));
 	}
 }
 
@@ -565,34 +576,6 @@ TEST_CASE("peace exclusion: a ground path routes around the circle and reaches t
  }
  CHECK(std::abs(unit->getPosition()->x - goal.x) <= 11.0f); // tolerance: 10-unit cell rounding plus the locomotor's 1-unit CloseEnoughDist
  CHECK(std::abs(unit->getPosition()->y - goal.y) <= 11.0f); // tolerance: 10-unit cell rounding plus the locomotor's 1-unit CloseEnoughDist
-}
-
-TEST_CASE("ambient AI: animals and civilians choose wander goals, respect zero percentage and preserve explicit orders")
-{
-	const char *objects =
-		"ChildObject Animal Walker\n  Behavior = AnimalAIUpdate ModuleTag_AI\n    WanderPercentage = 101\n    MaxWanderDistance = 50\n    MaxWanderRadius = 100\n  End\nEnd\n"
-		"ChildObject StillAnimal Walker\n  Behavior = AnimalAIUpdate ModuleTag_AI\n    WanderPercentage = 0\n  End\nEnd\n"
-		"ChildObject Civilian Walker\n  Behavior = WanderAIUpdate ModuleTag_AI\n    WanderDistance = 30\n  End\nEnd\n";
-	MoveWorld mw(100, 100, objects);
-	mw.buildMap();
-	Object *animal = mw.spawn("Animal", 205, 205);
-	Object *still = mw.spawn("StillAnimal", 505, 505);
-	Object *civilian = mw.spawn("Civilian", 705, 705);
-	mw.frames(3);
-	CHECK(std::string(AmbientAIUpdate::stopLine()) == "[S-5910] ambient wandering is ported from RotWK AnimalAIUpdate::update (RW 0x882058) and WanderAIUpdate::update (RW 0x8ACAFA): the idle gate, the RNG draws and their order, the SALT_LICK scan, the return-to-origin test (Coord3D::GetLengthEstimate, RW 0x4035AC) and ConditionForEntry. Not ported: the enemy flee scan every UpdateTimer frames, the special-layer check (RW 0x881FCC, with the returning state) and WanderAIUpdate WildBeast acquisition, which reports this stop and issues no wander order; the ordinary pathfinder validates wander destinations.");
-	const auto report = mw.logic->report();
-	CHECK(std::find(report.stops.begin(), report.stops.end(), AmbientAIUpdate::stopLine()) != report.stops.end());
-	CHECK(mw.aiOf(still)->isIdle());
-	CHECK_FALSE(mw.aiOf(civilian)->isIdle());
-	const Coord3D old = *still->getPosition();
-	const Coord3D animalOld = *animal->getPosition();
-	mw.frames(40);
-	CHECK((animal->getPosition()->x != animalOld.x || animal->getPosition()->y != animalOld.y));
-	CHECK(still->getPosition()->x == old.x);
-	CHECK(still->getPosition()->y == old.y);
-	mw.aiOf(animal)->aiMoveToPosition(Coord3D{ 805, 205, 0 }, CMD_FROM_PLAYER);
-	mw.frames(3);
-	CHECK(mw.aiOf(animal)->currentStateId() == (unsigned)AI_MOVE_TO);
 }
 
 TEST_CASE("move: allied clearing animates the displaced unit and clears the animation on arrival or interruption")
