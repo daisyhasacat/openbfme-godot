@@ -332,6 +332,49 @@ TEST_CASE("LOCAL-25: calcPhysicsXform and applyPhysicsXform - wheels and suspens
 	CHECK(info->m_frontLeftHeightOffset >= wheelLoco.m_maximumWheelExtension);
 }
 
+TEST_CASE("LOCAL-25: applyPhysicsXform draws a moving unit's facing from the pose angle (RenderInterpolation::retailPose leaves the basis identity for a Z rotation)")
+{
+	objtest::World w;
+	REQUIRE(w.load("Object TestWalker\n  Geometry = BOX\n  GeometryMajorRadius = 15.0\n  GeometryMinorRadius = 8.0\n  GeometryHeight = 8.0\nEnd\n").empty());
+	const ThingTemplate *tt = w.get("TestWalker");
+	REQUIRE(tt != nullptr);
+	MemoryFileSource fs;
+	WW3DAssetManager assets(fs);
+	W3DLuaDrawScriptHost::Options hostOpt;
+	DrawServices services(assets, w.modules, hostOpt);
+	services.groundHeight = [](float, float, Coord3D *normal) -> float {
+		if (normal)
+		{
+			*normal = Coord3D{ 0.0f, 0.0f, 1.0f };
+		}
+		return 0.0f;
+	};
+	std::vector<std::string> problems;
+	Drawable d(services, tt, (DrawableID)3, (ObjectID)30, {}, problems);
+	REQUIRE(problems.empty());
+	LocomotorTemplate loco;
+	loco.m_appearance = LOCO_WHEELS_FOUR;
+	loco.m_maxSpeed = 50.0f;
+	ObjectSnapshot snap;
+	snap.id = 30;
+	snap.tmpl = tt;
+	snap.position = Coord3D{ 50.0f, 50.0f, 0.0f };
+	snap.previousPos = Coord3D{ 50.0f, 45.0f, 0.0f };
+	snap.moveSpeed = 30.0f;
+	snap.locomotorTemplate = &loco;
+	RenderInterpolation::Pose pose; // what retailPose returns for a moving unit turned about Z: the angle, the basis left identity
+	pose.position = snap.position;
+	pose.angle = 1.5707964f;
+	pose.zRotation = true;
+	d.applyPhysicsXform(snap, pose);
+	REQUIRE(d.hasPhysicsXform());
+	float b[9];
+	Coord3D at;
+	d.getPresentationPose(b, at);
+	// tolerance: the suspension's small pitch and roll leave the heading within a few hundredths of a radian
+	CHECK(std::abs(std::atan2(b[3], b[0]) - pose.angle) < 0.05f);
+}
+
 TEST_CASE("LOCAL-25: calcPhysicsXform - appearance cases (treads, ship, giant bird, unhandled)")
 {
 	objtest::World w;

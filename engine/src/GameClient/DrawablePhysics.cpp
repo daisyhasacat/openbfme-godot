@@ -681,12 +681,26 @@ void Drawable::applyPhysicsXform(const ObjectSnapshot &rec, const RenderInterpol
 	{
 		const PhysicsXformInfo &info = m_lastPhysicsInfo;
 
+		// A rotation about Z alone carries its facing in pose.angle; RenderInterpolation leaves pose.basis the identity then (retailPose's
+		// moving branch), so the basis is rebuilt from the angle, as Drawable::syncFromSnapshot's setOrientation does. Without this a moving
+		// unit with presentation physics was drawn facing angle 0 until it stopped.
+		float basis[9];
+		if (pose.zRotation)
+		{
+			const float c = std::cos(pose.angle), s = std::sin(pose.angle);
+			const float zBasis[9] = { c, -s, 0.0f, s, c, 0.0f, 0.0f, 0.0f, 1.0f };
+			std::memcpy(basis, zBasis, sizeof(basis));
+		}
+		else
+		{
+			std::memcpy(basis, pose.basis, sizeof(basis));
+		}
 		Matrix3D mtx;
 		for (int r = 0; r < 3; ++r)
 		{
 			for (int c = 0; c < 3; ++c)
 			{
-				mtx.Row[r][c] = pose.basis[r * 3 + c];
+				mtx.Row[r][c] = basis[r * 3 + c];
 			}
 		}
 		mtx.Row[0][3] = pose.position.x;
