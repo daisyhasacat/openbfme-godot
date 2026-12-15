@@ -160,9 +160,47 @@ func _process(delta):
   if mode=='modern':_refresh()
  _layout()
  var rects=[]
+ # mobile: the panels claim the touch slop around them too, so a finger that just misses a button reaches _input's snap, not the world
+ var grow:=_touch_slop() if OS.has_feature('mobile') else 0.0
  for control in [_top,_dock,_panel,_commands,_construction,_map]:
-  if control.visible:rects.append(control.get_global_rect())
+  if control.visible:rects.append(control.get_global_rect().grow(grow))
  Engine.set_meta('adaptive_hud_rects',rects)
+
+## The radius a finger tap may miss a button by and still press it (720-line pixels, as InGameHudNode's touch slop).
+func _touch_slop()->float:
+ return 26.0*maxf(1.0,get_viewport().get_visible_rect().size.y/720.0)
+
+var _touch_snaps:={} # touch index -> the Button a near-miss press took
+
+func _input(event:InputEvent):
+ if not OS.has_feature('mobile') or not _top.visible:return
+ var touch:=event as InputEventScreenTouch
+ if touch==null:return
+ if touch.pressed:
+  var button:=_snap_button(touch.position)
+  if button:_touch_snaps[touch.index]=button;get_viewport().set_input_as_handled()
+ elif _touch_snaps.has(touch.index):
+  var button:Button=_touch_snaps[touch.index];_touch_snaps.erase(touch.index);get_viewport().set_input_as_handled()
+  if not touch.canceled and _pressable(button) and _rect_distance(button.get_global_rect(),touch.position)<=_touch_slop()*1.5:button.pressed.emit()
+
+## The nearest pressable button within the touch slop of a press that hit none (null when one is hit: the GUI presses it as usual).
+func _snap_button(at:Vector2)->Button:
+ var best:Button=null;var best_distance:=_touch_slop()
+ for root in [_top,_dock,_panel,_commands,_construction]:
+  if not root.visible:continue
+  for node in root.find_children('*','Button',true,false):
+   var button:=node as Button
+   if not _pressable(button):continue
+   var distance:=_rect_distance(button.get_global_rect(),at)
+   if distance<=0.0:return null
+   if distance<=best_distance:best=button;best_distance=distance
+ return best
+
+func _pressable(button:Button)->bool:
+ return is_instance_valid(button) and button.is_visible_in_tree() and not button.disabled and button.mouse_filter!=Control.MOUSE_FILTER_IGNORE
+
+func _rect_distance(rect:Rect2,at:Vector2)->float:
+ return Vector2(maxf(0.0,maxf(rect.position.x-at.x,at.x-rect.end.x)),maxf(0.0,maxf(rect.position.y-at.y,at.y-rect.end.y))).length()
 
 func _safe_rect()->Rect2:
  var view=get_viewport().get_visible_rect()

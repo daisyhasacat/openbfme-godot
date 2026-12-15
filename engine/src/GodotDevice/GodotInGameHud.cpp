@@ -340,6 +340,7 @@ struct HudDevice : public AptNativeHook
 	std::set<int> touchGuiIds;
 	Vector2 touchGestureStart, touchGestureLast;
 	bool touchMulti = false, touchCanceled = false, touchGuiMouse = false;
+	Vector2 touchGuiOffset; ///< the control bar press's snap to the nearest command button (touch slop)
 	bool touchDoubleTap = false, touchPinching = false;
 	float touchPinchDistance = 0.0f, touchPinchHeight = 0.0f;
 	float touchTwistLast = 0.0f, touchTwistDelta = 0.0f;
@@ -4878,6 +4879,9 @@ void InGameHudNode::handleInput(const Ref<InputEvent> &event)
 	// Enhanced touch controls: fingers move the view; Pencil remains a precise
 	// selection pointer. Wait for deliberate movement before either drag starts.
 	const float dragDistance = 12.0f * std::max(1.0f, (float)get_viewport_rect().size.y / 720.0f);
+	// the radius a finger tap may miss an object or a control bar button by and still take it (720-line pixels, scaled like dragDistance)
+	const float touchSlop = 26.0f * std::max(1.0f, (float)get_viewport_rect().size.y / 720.0f);
+	constexpr int kTouchSlopRings = 3;
 	if (event->get_device() == OpenBFMEIOSTouch::PencilDevice)
 	{
 		if (const auto *button = Object::cast_to<InputEventMouseButton>(event.ptr()); button && button->get_button_index() == MOUSE_BUTTON_LEFT)
@@ -4977,13 +4981,34 @@ void InGameHudNode::handleInput(const Ref<InputEvent> &event)
 				{
 					int button = 1;
 					bool selectedTarget = false;
+					Vector2 clickAt = p;
 					if (!d->hud->input().ui().getGUICommand() && !d->hud->input().ui().isPlacing() && !d->hud->spellBar().targeting())
 					{
 						const auto &ctx = d->hud->input().context();
+						// A fingertip covers far more than a pixel: a tap that misses every object takes the nearest one within the touch slop
+						// (rings around the tap), and the click goes where that object was found
 						::Object *target = HudObjects::pickForSelection(ctx, {(int)p.x, (int)p.y});
-						const bool captureTarget = target && target->isKindOfName("CAPTURABLE") &&
-							d->hud->input().commandTranslator().evaluateContextCommand(target, target->getPosition(), EvaluateType::EvaluateOnly) == MSG_DO_SPECIAL_POWER_AT_OBJECT;
-						if (target && !captureTarget && HudObjects::canSelect(ctx, *target, false))
+						for (int ring = 1; !target && ring <= kTouchSlopRings; ++ring)
+						{
+							const float radius = touchSlop * (float)ring / (float)kTouchSlopRings;
+							const int steps = 8 * ring;
+							for (int k = 0; k < steps && !target; ++k)
+							{
+								const float a = 6.2831853f * (float)k / (float)steps;
+								const Vector2 q = p + Vector2(std::cos(a), std::sin(a)) * radius;
+								if ((target = HudObjects::pickForSelection(ctx, {(int)q.x, (int)q.y}))) clickAt = q;
+							}
+						}
+						bool ownUnitsSelected = false;
+						for (::ObjectID id : d->hud->input().ui().selected())
+							if (const ::Object *unit = d->world->hud_game()->logic().findObjectByID(id); unit && !unit->isKindOfName("STRUCTURE"))
+								ownUnitsSelected = true;
+						const int contextCommand = target ? d->hud->input().commandTranslator().evaluateContextCommand(target, target->getPosition(), EvaluateType::EvaluateOnly) : 0;
+						const bool captureTarget = target && target->isKindOfName("CAPTURABLE") && contextCommand == MSG_DO_SPECIAL_POWER_AT_OBJECT;
+						// With units of one's own selected, a tap on someone else's object that the selection can act on (an enemy to attack, a
+						// building to enter) is that order, as a mouse click is; only a tap that would order nothing selects / inspects the object
+						const bool orderTarget = target && ownUnitsSelected && target->getControllingPlayer() != ctx.localPlayer() && contextCommand != 0;
+						if (target && !captureTarget && !orderTarget && HudObjects::canSelect(ctx, *target, false))
 						{
 							// Finger taps prefer inspecting/selecting an object over
 							// issuing a contextual order from the current selection.
@@ -5005,9 +5030,9 @@ void InGameHudNode::handleInput(const Ref<InputEvent> &event)
 					}
 					if (!selectedTarget)
 					{
-						inject_mouse_move(p);
-						inject_mouse_button(button, true, p, d->touchDoubleTap);
-						inject_mouse_button(button, false, p, false);
+						inject_mouse_move(clickAt);
+						inject_mouse_button(button, true, clickAt, d->touchDoubleTap);
+						inject_mouse_button(button, false, clickAt, false);
 					}
 				}
 			}
@@ -5094,8 +5119,41 @@ void InGameHudNode::handleInput(const Ref<InputEvent> &event)
 		{
 			if (button->is_pressed()) gui = d->touchGuiMouse = d->hud->isOverGui((int)button->get_position().x, (int)button->get_position().y);
 			else d->touchGuiMouse = false;
+			// A finger press on the control bar that lands between its buttons takes the nearest command button within the touch slop;
+			// the press's later events keep the same offset so the button sees its own press and release
+			if (gui && button->is_pressed() && !event->has_meta("openbfme_touch_snapped"))
+			{
+				d->touchGuiOffset = Vector2();
+				const Vector2 at = button->get_position();
+				if (!(bool)command_button_at(at).get("found", false))
+				{
+					for (int ring = 1; ring <= kTouchSlopRings && d->touchGuiOffset == Vector2(); ++ring)
+					{
+						const float radius = touchSlop * (float)ring / (float)kTouchSlopRings;
+						const int steps = 8 * ring;
+						for (int k = 0; k < steps; ++k)
+						{
+							const float a = 6.2831853f * (float)k / (float)steps;
+							const Vector2 offset = Vector2(std::cos(a), std::sin(a)) * radius;
+							if ((bool)command_button_at(at + offset).get("found", false))
+							{
+								d->touchGuiOffset = offset;
+								break;
+							}
+						}
+					}
+				}
+			}
 		}
 		if (!gui) return;
+		if (d->touchGuiOffset != Vector2() && !event->has_meta("openbfme_touch_snapped"))
+		{
+			Ref<InputEventMouse> moved(Object::cast_to<InputEventMouse>(event->duplicate().ptr()));
+			moved->set_position(moved->get_position() + d->touchGuiOffset);
+			moved->set_meta("openbfme_touch_snapped", true);
+			handleInput(moved);
+			return;
+		}
 	}
 	if (LookAtTranslator *la = d->hud->input().lookAt())
 	{

@@ -28,7 +28,7 @@ func _run() -> void:
 	root.add_child(hud)
 	assert(hud.setup(fs,world,camera,"Player_1",{"camera_start":Vector3(1800,0,-1800)}).ok)
 	for i in 3: await process_frame
-	var owner = world.execute_lua("for id,p in pairs(bfme.players) do if p.name=='Player_1' then return id end end")
+	var owner = world.execute_lua("for id,p in pairs(bfme.players) do if p.name=='Player_1' then return p.id end end")
 	var unit: int = world.create_object("GondorFighter", int(owner.output), 1800, 1800, 0)
 	assert(unit > 0)
 	world.advance(0.2)
@@ -71,9 +71,41 @@ func _run() -> void:
 		for i in 3: await process_frame
 		assert(hud.get_selection() == [target], str(hud.get_selection()))
 		assert(hud.get_state().keys.touch_orders == 1)
+	# With one's own units selected, a tap on an enemy attacks it instead of selecting it.
+	hud.select_controller_group(PackedInt64Array([unit]))
+	for i in 3: await process_frame
+	var creeps = world.execute_lua("for id,p in pairs(bfme.players) do if p.name=='PlyrCreeps' then return p.id end end")
+	assert(creeps.ok and creeps.output != null, str(creeps))
+	var enemy: int = world.create_object("GondorFighter", int(creeps.output), 1900, 1750, 0)
+	assert(world.get_object(enemy).ok)
+	world.advance(0.2)
+	for i in 3: await process_frame
+	pixel = selection_pixel(hud, enemy, Vector2(1900, 1750))
+	for down in [true, false]:
+		touch(hud, 0, down, pixel)
+		await process_frame
+	for i in 3: await process_frame
+	assert(hud.get_selection() == [unit], str(hud.get_selection()))
+	assert("MSG_DO_ATTACK_OBJECT" in str(hud.get_message_log()), str(hud.get_message_log()))
+	# A fingertip that just misses an object still takes it (the touch slop): a pixel beside the unit where the exact pick finds nothing.
+	hud.select_controller_group(PackedInt64Array([]))
+	for i in 3: await process_frame
+	var near_target: int = world.create_object("GondorFighter", int(owner.output), 1650, 1950, 0)
+	world.advance(0.2)
+	for i in 3: await process_frame
+	var hit := selection_pixel(hud, near_target, Vector2(1650, 1950))
+	var miss := hit
+	while hud.pick_probe(miss, near_target).picked == near_target: miss.x += 2
+	miss.x += 6
+	assert(hud.pick_probe(miss, near_target).picked != near_target)
+	for down in [true, false]:
+		touch(hud, 0, down, miss)
+		await process_frame
+	for i in 3: await process_frame
+	assert(hud.get_selection() == [near_target], str(hud.get_selection()))
 	# A capturable flag remains an order target, rather than replacing the party.
 	var party: int = world.create_object("AngmarThrallMaster", int(owner.output), 2100, 1800, 0)
-	var neutral = world.execute_lua("for id,p in pairs(bfme.players) do if p.name=='PlyrCivilian' then return id end end")
+	var neutral = world.execute_lua("for id,p in pairs(bfme.players) do if p.name=='PlyrCivilian' then return p.id end end")
 	var flag: int = world.create_object("CaptureFlag", int(neutral.output), 2200, 1800, 0)
 	var outpost: int = world.create_object("Outpost", int(neutral.output), 2320, 1800, 0)
 	assert(world.get_object(party).ok and world.get_object(flag).ok and world.get_object(outpost).ok)
