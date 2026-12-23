@@ -23,7 +23,7 @@ func _run() -> void:
 	root.add_child(game)
 	var control := Diagnostic.new()
 	control.game = game
-	control.directory = "/tmp/openbfme-local-control-test-" + str(Time.get_ticks_usec())
+	control.directory = "user://openbfme-local-control-test-" + str(Time.get_ticks_usec())
 	root.add_child(control)
 	assert(not Diagnostic._valid_id("../escape"))
 	assert(Diagnostic._valid_id("safe-id_123"))

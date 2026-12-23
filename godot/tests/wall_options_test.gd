@@ -1,7 +1,7 @@
 extends SceneTree
 func _initialize() -> void: call_deferred("_run")
 func _run() -> void:
-	const PATH := "/tmp/openbfme-wall-options-test.cfg"
+	const PATH := "user://openbfme-wall-options-test.cfg"
 	if FileAccess.file_exists(PATH): DirAccess.remove_absolute(PATH)
 	var tabs := TabContainer.new()
 	root.add_child(tabs)
