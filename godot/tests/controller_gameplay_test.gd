@@ -14,7 +14,7 @@ func _run() -> void:
 		{"player":"Player_1", "faction":"FactionMen", "human":true},
 		{"player":"Player_2", "faction":"FactionMordor", "human":false}]})
 	assert(loaded.ok, str(loaded))
-	var player = world.execute_lua("for id,p in pairs(bfme.players) do if p.name=='Player_1' then return id end end")
+	var player = world.execute_lua("for id,p in pairs(bfme.players) do if p.name=='Player_1' then return p.id end end")
 	assert(player.ok and not player.output.is_empty(), str(player))
 	var position := Vector2(1800, 1800)
 	var id = world.create_object("MenPorter", int(player.output), position.x, position.y, 0)
@@ -48,7 +48,7 @@ func _run() -> void:
 	assert(id in hud.get_selection(), str(hud.get_selection()))
 	# Matching units are selected across the map; enemies and other types stay out.
 	var distant = world.create_object("MenPorter", int(player.output), 4000, 4000, 0)
-	var enemy_player = world.execute_lua("for id,p in pairs(bfme.players) do if p.name=='Player_2' then return id end end")
+	var enemy_player = world.execute_lua("for id,p in pairs(bfme.players) do if p.name=='Player_2' then return p.id end end")
 	var enemy_porter = world.create_object("MenPorter", int(enemy_player.output), 4200, 4000, 0)
 	world.advance(0.2)
 	assert(hud.controller_select_type())
@@ -121,7 +121,7 @@ func _run() -> void:
 	assert(hud.get_logic_selection().is_empty())
 	assert(str(hud.get_message_log()).count("MSG_DO_MOVETO") == before_clear)
 	# Context actions still take precedence over selection.
-	var opponent = world.execute_lua("for id,p in pairs(bfme.players) do if p.name=='Player_2' then return id end end")
+	var opponent = world.execute_lua("for id,p in pairs(bfme.players) do if p.name=='Player_2' then return p.id end end")
 	var fighter = world.create_object("GondorFighter", owner, 2400, 1800, 0)
 	assert(world.create_object("MenPorter", int(opponent.output), 2600, 1800, 0) > 0)
 	var archers = world.create_object("GondorArcherHorde", owner, 2400, 2200, 0)

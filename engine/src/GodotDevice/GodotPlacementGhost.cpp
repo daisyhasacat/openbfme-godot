@@ -201,6 +201,7 @@ void PlacementGhostRenderer::clear()
 
 void PlacementGhostRenderer::prewarm(LiveGame &game, const std::vector<std::string> &templates, unsigned source)
 {
+	m_maxParked = kMaxParked + templates.size();
 	InGameUI preview;
 	for (const auto &name : templates)
 	{
@@ -234,7 +235,7 @@ void PlacementGhostRenderer::parkViews(const std::string &templateName)
 	}
 	if (!templateName.empty() && !m_views.empty())
 	{
-		if (m_parked.size() >= kMaxParked)
+		if (m_parked.size() >= m_maxParked)
 		{
 			for (auto &kv : m_parked)
 			{
@@ -755,7 +756,7 @@ void PlacementGhostRenderer::sync(LiveGame &game, const InGameUI &ui, double del
 	// drawIcon replaces instances when their template changes, while retaining
 	// model/material caches. Keep them when placement closes too: reopening a
 	// building must not reread its textures and recreate its GPU resources.
-	if (m_icons->icons().size() > m_views.size())
+	if (m_icons->templateName() != before)
 	{
 		// a new template (or none): the previous template's instancers are parked, the new one's taken back when it was placed before (lane FOGFX-1)
 		clearTransient();
@@ -767,15 +768,10 @@ void PlacementGhostRenderer::sync(LiveGame &game, const InGameUI &ui, double del
 			m_parked.erase(parked);
 		}
 	}
-	if (m_icons->icons().size() != m_views.size())
+	if (m_icons->icons().size() > m_views.size())
 	{
-		// community PR #37: a wall span's tile count changes as the cursor moves; the slots that stay keep their instancers and models (drawIcon swaps a
-		// slot's template), only the slots past the new count are freed
-		for (size_t i = m_icons->icons().size(); i < m_views.size(); ++i)
-		{
-			freeNode(m_views[i].instId);
-			freeNode(m_views[i].bibId);
-		}
+		// community PR #37: a wall span's tile count changes as the cursor moves; every slot keeps its instancer and models (drawIcon swaps a slot's
+		// template). The slots past the new count are hidden below, not freed: the span growing again must not reload them
 		m_views.resize(m_icons->icons().size());
 	}
 	if (ui.isPlacing() && ui.placeHasGhost())

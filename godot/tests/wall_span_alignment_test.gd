@@ -10,9 +10,13 @@ func _run() -> void:
 	root.add_child(world)
 	assert(world.setup(fs).ok)
 	assert(world.load_map("map mp fall back 4p", {"slots":[{"player":"Player_1","faction":"FactionMen","human":true}]}).ok)
-	var player = world.execute_lua("for id,p in pairs(bfme.players) do if p.name=='Player_1' then p.money=100000; return id end end")
+	var player = world.execute_lua("for id,p in pairs(bfme.players) do if p.name=='Player_1' then p.money=100000; return p.id end end")
 	assert(player.ok)
 	var hub_template := "MenWallHubSmall"
+	# A wall hub must stand within its MaxBuildoutDistance of a command centre.
+	assert(world.create_object("MenFortressCitadel",int(player.output),1800,1400,0) != -1)
+	world.update_lua()
+	world.advance(0.2)
 	var hub = world.create_object(hub_template,int(player.output),1800,1800,0)
 	# tolerance: Object IDs are allocated dynamically; zero is the invalid ID.
 	assert(hub > 0)

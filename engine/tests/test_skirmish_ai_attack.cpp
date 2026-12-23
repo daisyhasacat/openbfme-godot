@@ -167,6 +167,8 @@ void runAttackGame(starttest::Shared &s, const NewGameMessage &message, int fram
    if(obj->getControllingPlayer()==other && obj->isKindOfName("STRUCTURE"))
     if(auto *body=obj->getBodyModule())body->setMaxHealth(10000000,1);
  }
+	// the money reserve as the AI keeps it (AIBaseBuilder::saveMoney, RW 0x8F0502: the AI's stat record), followed frame by frame: a rise is saved, a fall drawn
+	std::uint32_t lastReserve = 0;
 	for (int i = 0; i < frames; ++i)
 	{
   // Model the reported late-match mass: existing assaults still occupy their
@@ -186,6 +188,12 @@ void runAttackGame(starttest::Shared &s, const NewGameMessage &message, int fram
    }
   }
 		game.advance(0.2);
+		if (const AIStatCollector *rec = logic.skirmishAI().record(ai->playerIndex))
+		{
+			const std::uint32_t r = rec->reserve();
+			(r > lastReserve ? out.reserveSaved : out.reserveDrawn) += r > lastReserve ? r - lastReserve : lastReserve - r;
+			lastReserve = r;
+		}
   if(boostedCP && i%25==0)
   {
    for(const auto &target:ai->brain.targets)
@@ -262,8 +270,6 @@ void runAttackGame(starttest::Shared &s, const NewGameMessage &message, int fram
 	out.farmRefused = ai->build.economy.refusedByDifficulty;
 	out.farmNoSite = ai->build.economy.noSite;
 	out.aiMoney = aiPlayer->getMoney()->countMoney();
-	out.reserveSaved = ai->build.reserveSaved;
-	out.reserveDrawn = ai->build.reserveDrawn;
 	out.heroesMade = ai->build.units.heroesMade;
 	for (Object *x = logic.getFirstObject(); x; x = x->getNextObject())
 	{
@@ -480,7 +486,28 @@ TEST_CASE("enhanced AI economy: the money reserve (RW 0x8F0502) fills, a hero is
 	CHECK(run.reserveSaved > 0);
 	CHECK(run.heroesMade >= 1);
 	CHECK(run.heroesMade <= 6);                                  // a hero request is not re-made every frame (the check and the queue charge the same price)
+	CHECK(run.farmsBuilt >= 1); // tolerance: the failure is none at all (Men's GondorFarm did not pass the precheck, and the bound below holds for 0 requests too); the count (10) moves with every combat change
 	CHECK(run.farmRequests <= 2ull * (unsigned long long)run.farmsBuilt + 2ull); // a marker another farm blocks is passed over, not requested again and again
+}
+
+TEST_CASE("enhanced AI economy: each of the 7 factions as the Medium computer on Evendim builds its farms (the farm-site precheck tests overlap only)")
+{
+	// The enhanced farm-site precheck passed no builder, so the exit strip test (RW 0x797189, which needs one) refused every marker of a farm with a
+	// production exit: Men (GondorFarm), Dwarves (DwarvenMineShaft), Isengard (IsengardFurnace) and Wild (WildMineShaft) never built economy. Seen in a
+	// Udun AI game: Isengard's economy builder found no site 2993 times in 10 minutes, built nothing and lost its base
+	OPENBFME_REQUIRE_START(s);
+	for (const char *faction : { "FactionMen", "FactionElves", "FactionDwarves", "FactionIsengard", "FactionMordor", "FactionWild", "FactionAngmar" })
+	{
+		INFO(std::string(faction));
+		AttackRun run;
+		NewGameMessage m = attackMessage(*s, faction, "FactionMen", false);
+		m.game.enhancedAI = true;
+		runAttackGame(*s, m, 1500, run, false);
+		MESSAGE(std::string(faction) << " (enhanced): farm sites " << run.farmSites << ", farm requests " << run.farmRequests << " (no site " << run.farmNoSite << "), built "
+						<< run.farmsBuilt << ", in flight " << run.farmsInFlight);
+		CHECK(run.farmSites == 32); // Evendim's FarmTemplate markers
+		CHECK(run.farmsBuilt + run.farmsInFlight >= 4); // tolerance: the failure is 0 (no site found for the whole game); 4 .. 6 at frame 1500, as the retail rules' test above
+	}
 }
 
 TEST_CASE("skirmish ai attack: AI vs AI on Evendim (Medium Mordor against Medium Men): both build, train and attack; no side is beaten in the first 2400 frames (S-420)")

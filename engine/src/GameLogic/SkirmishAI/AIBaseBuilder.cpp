@@ -1486,9 +1486,11 @@ std::shared_ptr<AIBuildRequest> chooseFarmSite(GameLogic &logic, const AISkirmis
 		const Coord3D p = c.second->sitePosition(logic);
 		// OpenBFME (lane AI-4, INFERENCE): a marker the economy structure cannot stand on because something already stands there (two of Evendim's markers are
 		// 70 apart: a tree on one blocks the other) is passed over instead of sending a builder whose request then fails the overlap test (RW: code 10, the
-		// site skipped once, then requested again: 82 requests for 7 farms in a 20-minute game)
-		if (logic.settings().enhancedAI && farmTemplate && BuildPlacement::isLocationLegalToBuild(logic, p, *farmTemplate->getFinalOverride(), c.second->siteAngle(), LLF_NO_OBJECT_OVERLAP, nullptr,
-			const_cast<Player *>(&player)) != LBC_OK)
+		// site skipped once, then requested again: 82 requests for 7 farms in a 20-minute game). Overlap only (LLF_NO_EXIT_TEST): the exit strip test needs a
+		// builder, which this precheck has none of, so it refused every site of a farm with a production exit (GondorFarm, ArnorFarm, IsengardFurnace,
+		// DwarvenMineShaft, WildMineShaft: those computers built no economy at all)
+		if (logic.settings().enhancedAI && farmTemplate && BuildPlacement::isLocationLegalToBuild(logic, p, *farmTemplate->getFinalOverride(), c.second->siteAngle(),
+			LLF_NO_OBJECT_OVERLAP | LLF_NO_EXIT_TEST, nullptr, const_cast<Player *>(&player)) != LBC_OK)
 		{
 			continue;
 		}

@@ -203,7 +203,10 @@ runner is claimed. All paths below are relative to the repository root.
 | `godot/tests/caster_pip_walk.gd` | `godot/scripts/game_replay.gd` | Support/opt-in walk, not an independently scheduled test. |
 | `godot/tests/caster_transport_walk.gd` | `godot/scripts/game_replay.gd` | Support/opt-in walk, not an independently scheduled test. |
 | `godot/tests/caster_vision_test.gd` | `tools/caster/test_caster_godot.py` | Existing argument-aware fixture runner; its prerequisites still apply. |
+| `godot/tests/controller_art_test.gd` | `tools/test_gdscript.py::test_game_script` | Allowlisted: the controller art drawn from SVG text, without the local copies; headless, 20 s timeout. |
 | `godot/tests/controller_main_menu_test.gd` | Manual only; no generic pytest runner | Denied here: needs private RotWK/BFME2 assets and game/frame setup. |
+| `godot/tests/controller_groups_test.gd` | Manual only; no generic pytest runner | Denied here: needs private RotWK/BFME2 assets and game/frame setup. |
+| `godot/tests/controller_palette_test.gd` | Manual only; no generic pytest runner | Denied here: needs private RotWK/BFME2 assets and game/frame setup. |
 | `godot/tests/controller_menu_test.gd` | `tools/test_gdscript.py::test_game_script` | Allowlisted: controller menu mapping against a stub shell; headless, 20 s timeout. |
 | `godot/tests/controller_routing_test.gd` | `tools/test_gdscript.py::test_game_script` | Allowlisted: controller input routing and scaled, letterboxed pointer motion/clicks; headless, 20 s timeout. |
 | `godot/tests/crash_upload_test.gd` | `tools/release/test_crash_upload.py` | Lane CRASHACT-1: crash report filtering, queue, toggle and upload; the runner supplies `--stage`, `--options-file` and a fake loopback crash service. |
@@ -318,6 +321,9 @@ runner is claimed. All paths below are relative to the repository root.
 | `godot/tests/ui4_resize_test.gd` | Manual only; no generic pytest runner | Denied here: needs private RotWK/BFME2 assets and game/frame setup. |
 | `godot/tests/update_handover_test.gd` | `tools/release/test_onezip.py` | Existing argument-aware fixture runner; its prerequisites still apply. |
 | `godot/tests/weatherfx_test.gd` | `tools/test_gdscript.py::test_game_script` | Allowlisted: the Enhanced weather's effects against a stub GameWorld and synthetic images (lane WEATHERFX-2: no weather outside a live game, the menus' Original / Enhanced check; lane INGAMEBG-1: the in-game panels' backdrop check); headless, 20 s timeout. |
+| `godot/tests/metal_engine_check_test.gd` | `tools/test_gdscript.py::test_game_script` | Allowlisted: the Metal copy-queue engine version rule against synthetic versions (Godot before 4.7.2 crashes on Metal; scripts/metal_engine_check.gd); headless, 20 s timeout. |
+| `godot/tests/version_corner_test.gd` | `tools/test_gdscript.py::test_game_script` | Allowlisted: the menus' version corner (scripts/release/release.gd style_corner) stacks a one- to three-line version, the Logs link and the update note without overlap at three window sizes; the Release autoload with no shell font; headless, 20 s timeout. |
+| `godot/tests/second_view_button_test.gd` | `tools/test_gdscript.py::test_game_script` | Allowlisted: scripts/second_view.gd places the Pop out view button below AdaptiveHUD's top bar while it shows and back at its own spot without it; stub game and bar; headless, 20 s timeout. |
 | `godot/tests/windows_crash_test.gd` | Manual only; no generic pytest runner | Denied here: destructive Windows debug crash/minidump probe; explicit opt-in required. |
 | `godot/tests/water_normal_test.gd` | Manual only; no generic pytest runner | GPU rendering; synthetic textures, no retail assets. |
 | `godot/tests/w3d_shader_reuse_test.gd` | `godot/tests/w3d_shader_reuse_test.py` | Dedicated scratch native extension; real material factories, resource identity, sampler/permutation isolation, independent uniforms and owner lifetimes. Headless; no retail assets or GPU required. |

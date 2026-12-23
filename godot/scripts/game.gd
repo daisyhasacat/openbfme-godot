@@ -724,6 +724,10 @@ func _ready() -> void:
 		keyboard.shell = func() -> Node: return _shell
 		add_child(keyboard)
 	print("STARTUP game ready at %d ms" % Time.get_ticks_msec())
+	# Godot before 4.7.2 crashes on Metal when a map loads many materials (scripts/metal_engine_check.gd): say so before it happens
+	var metal_problem: String = preload("res://scripts/metal_engine_check.gd").current_problem()
+	if not metal_problem.is_empty():
+		push_error("ENGINE: " + metal_problem)
 	_startup_shortcut = preload("res://scripts/startup_shortcut.gd").new()
 	add_child(_startup_shortcut)
 	var recording_error := _set_recording_args(OS.get_cmdline_args() + OS.get_cmdline_user_args())
@@ -1466,8 +1470,8 @@ func _boot() -> void:
 	var controller_loaded: Dictionary = _world.execute_lua("bfme.console.reload()")
 	if not controller_loaded.ok:
 		printerr("CONTROLLER Lua scripts: ", controller_loaded.output)
-	controller.resolve_action = func(button: String, playing: bool) -> String:
-		var result: Dictionary = _world.execute_lua("return controller.action(%s, %s, %s)" % [JSON.stringify(button), "true" if playing else "false", "true" if controller.palette_open else "false"])
+	controller.resolve_action = func(button: String, context: String) -> String:
+		var result: Dictionary = _world.execute_lua("return controller.action(%s, %s)" % [JSON.stringify(button), JSON.stringify(context)])
 		if not result.ok:
 			printerr("CONTROLLER Lua: ", result.output)
 			return ""
@@ -1476,6 +1480,7 @@ func _boot() -> void:
 	controller.gameplay = func() -> bool: return _state == State.PLAYING and not _quit_open and (_lua_console == null or not _lua_console.is_open()) and (not is_instance_valid(_map_editor) or not _map_editor.active)
 	controller.input_generated.connect(func(event: InputEvent) -> void: Input.parse_input_event(event))
 	controller.command_action.connect(_controller_menu_action)
+	controller.ping = _controller_ping
 	add_child(controller)
 	var controller_ui := preload("res://scripts/controller_ui.gd").new()
 	controller_ui.name = "ControllerUI"
@@ -3067,6 +3072,18 @@ func _install_pings(hud: Node) -> void:
 	_game_nodes.append(_ping_wheel)
 	var values: Dictionary = _game_options.current() if _game_options != null else load("res://scripts/game_options.gd").defaults()
 	_ping_wheel.configure(values.OpenBFMEPingWheel == "yes", values.OpenBFMEPingKey)
+
+
+## LT + Y on the controller: the ping wheel at the reticle. No wheel in a network game or without a local player (_install_pings), as with the key
+func _controller_ping(operation: String, direction: Vector2) -> bool:
+	if not is_instance_valid(_ping_wheel):
+		return false
+	match operation:
+		"open": return _ping_wheel.open_pad(get_viewport().get_visible_rect().get_center())
+		"aim": return _ping_wheel.aim(direction)
+		"place", "cancel": _ping_wheel.close(operation == "place")
+		_: push_error("controller ping: unknown operation " + operation)
+	return true
 
 
 ## the wheel opens only over the running game: no menu (the quit menu, Options, a save screen, the tribute screen, the powers screen) has the input

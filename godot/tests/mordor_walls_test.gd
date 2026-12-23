@@ -7,7 +7,7 @@ func _run() -> void:
  var world=ClassDB.instantiate('GameWorld');root.add_child(world)
  assert(world.setup(fs).ok)
  assert(world.load_map('map mp fall back 4p',{'slots':[{'player':'Player_1','faction':'FactionMordor','human':true}]}).ok)
- var owner=world.execute_lua("for id,p in pairs(bfme.players) do if p.name=='Player_1' then p.money=100000; return id end end")
+ var owner=world.execute_lua("for id,p in pairs(bfme.players) do if p.name=='Player_1' then p.money=100000; return p.id end end")
  assert(owner.ok)
  var names=['MordorCastleWallHubOuter','MordorCastleWallSegment','MordorCastleWallGate','MordorWallTowerSmall','MordorWallCatapultSmall']
  var ids=[]

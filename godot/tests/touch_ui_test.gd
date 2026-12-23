@@ -13,7 +13,7 @@ func _run() -> void:
 	assert(world.load_map("map mp fall back 4p", {"slots": [
 		{"player":"Player_1", "faction":"FactionMen", "human":true},
 		{"player":"Player_2", "faction":"FactionMordor", "human":false}]}).ok)
-	var owner: Dictionary = world.execute_lua("for id,p in pairs(bfme.players) do if p.name=='Player_1' then p.money=100000; return id end end")
+	var owner: Dictionary = world.execute_lua("for id,p in pairs(bfme.players) do if p.name=='Player_1' then p.money=100000; return p.id end end")
 	assert(owner.ok, str(owner))
 	world.update_lua()
 	var camera := Camera3D.new()

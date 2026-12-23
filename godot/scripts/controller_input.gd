@@ -21,6 +21,11 @@ var _area_replay := false
 var placement_active: Callable
 var placement_grid_spacing := 50.0
 var _left_trigger := false
+var _snap_hold := false # this LT hold began as, or became, placement's grid snap: no orders until LT is let go
+var ping: Callable # (operation: String, direction: Vector2) -> bool: "open", "aim", "place", "cancel"
+var _ping_held := false
+const TEAM_HOLD_SECONDS := 0.4
+var _team_holds: Dictionary = {} # D-pad button held in the orders layer -> seconds held, -1 once its group is saved
 var placement_resume_delay := 0.3
 var _construction_held := false
 var _pan_resume_remaining := 0.0
@@ -47,7 +52,8 @@ var menu_repeat_delay := 300
 var menu_repeat_rate := 150
 var menu_navigation_active: Callable # the shell menu owns both thumbsticks and A
 var gameplay: Callable
-var resolve_action: Callable
+var resolve_action: Callable # (button: String, context: String) -> String
+var _presses: Dictionary = {} # button -> the action its press resolved to; the release belongs to that press
 var device := -1
 var placement_requires_hold := not OS.has_feature("ios")
 var _placement_tap := false
@@ -78,6 +84,17 @@ func _connection(id: int, connected: bool) -> void:
 func _gameplay() -> bool:
 	return gameplay.is_valid() and gameplay.call()
 
+## Which binding table the buttons use now (godot/dev/01_controller_keybinds.lua). An open command palette wins over a building placement, and
+## both win over the orders layer (LT held).
+func context() -> String:
+	if not _gameplay():
+		return "menu"
+	if palette_open:
+		return "ring"
+	if _is_placing():
+		return "placement"
+	return "orders" if _left_trigger and not _snap_hold else "game"
+
 func _key(code: Key, pressed: bool, shift := false) -> void:
 	var event := InputEventKey.new()
 	event.keycode = code
@@ -107,12 +124,17 @@ func _release_all(preserve_snap := false) -> void:
 	_formation_held = false
 	_formation_latched = false
 	_face_buttons.clear()
+	_presses.clear()
+	_team_holds.clear()
+	if _ping_held:
+		_finish_ping("cancel")
 	_back_pending = false
 	if _area_pending and area_selection.is_valid():
 		area_selection.call(-1.0, false)
 	_area_pending = false
 	if not preserve_snap:
 		_left_trigger = false
+		_snap_hold = false
 	_last_primary_order = false
 	_last_primary_at = -1000
 	if _construction_held:
@@ -141,7 +163,7 @@ func _input(event: InputEvent) -> void:
 			if _gameplay() and not _suspended:
 				var action := ""
 				if resolve_action.is_valid():
-					action = str(resolve_action.call("Comma" if event.keycode == KEY_COMMA else "Period", true))
+					action = str(resolve_action.call("Comma" if event.keycode == KEY_COMMA else "Period", context()))
 				if action in ["rotateLeft", "rotateRight"]:
 					get_viewport().set_input_as_handled()
 					if event.pressed:
@@ -186,6 +208,7 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventJoypadMotion:
 		if event.axis == JOY_AXIS_TRIGGER_LEFT:
 			_left_trigger = playing and event.axis_value > 0.5
+			_track_snap()
 		elif event.axis == JOY_AXIS_TRIGGER_RIGHT:
 			var down: bool = _gameplay() and event.axis_value > 0.5 and not _suspended
 			if down != _pad_trigger:
@@ -194,8 +217,20 @@ func _input(event: InputEvent) -> void:
 				_pad_trigger = down
 				_update_keyboard_mode()
 		return
+	_track_snap()
+	var orders := context() == "orders"
+	if _ping_held and event.button_index != JOY_BUTTON_Y:
+		if event.button_index == JOY_BUTTON_B and event.pressed:
+			_finish_ping("cancel")
+		_presses.erase(event.button_index)
+		return # the wheel owns the pad; a press it swallows has no release either
+	var has_press := _presses.has(event.button_index)
+	var action: String = _presses.get(event.button_index, "")
+	if not event.pressed:
+		_presses.erase(event.button_index)
 	if event.button_index in [JOY_BUTTON_A, JOY_BUTTON_B]:
-		if event.pressed: _face_buttons[event.button_index] = true
+		if event.pressed:
+			if not orders: _face_buttons[event.button_index] = true # LT + A and LT + B are orders, not half a formation
 		else: _face_buttons.erase(event.button_index)
 		if _formation_latched:
 			if not event.pressed and _formation_held:
@@ -205,7 +240,7 @@ func _input(event: InputEvent) -> void:
 				_wait_stick_neutral = true
 			if _face_buttons.is_empty(): _formation_latched = false
 			return
-		if event.pressed and playing and not palette_open and not _is_placing() and formation.is_valid() and _face_buttons.has(JOY_BUTTON_A) and _face_buttons.has(JOY_BUTTON_B):
+		if event.pressed and playing and not orders and not palette_open and not _is_placing() and formation.is_valid() and _face_buttons.has(JOY_BUTTON_A) and _face_buttons.has(JOY_BUTTON_B):
 			if formation.call("begin", Vector2.ZERO):
 				if area_selection.is_valid(): area_selection.call(-1.0, false)
 				_area_pending = false
@@ -214,7 +249,9 @@ func _input(event: InputEvent) -> void:
 				_formation_held = true
 				_formation_latched = true
 				return
-		if event.button_index == JOY_BUTTON_B and playing and not palette_open and not _is_placing() and formation.is_valid() and not _area_pending:
+		# LT + B is Stop on the press; a B that went down before LT still deselects when it comes up
+		var orders_b: bool = has_press or (orders and event.pressed)
+		if event.button_index == JOY_BUTTON_B and playing and not orders_b and not palette_open and not _is_placing() and formation.is_valid() and not _area_pending:
 			if event.pressed: _back_pending = true
 			elif _back_pending:
 				_back_pending = false
@@ -224,12 +261,16 @@ func _input(event: InputEvent) -> void:
 		JOY_BUTTON_LEFT_STICK:"LeftStick", JOY_BUTTON_RIGHT_STICK:"RightStick",
 		JOY_BUTTON_START:"Start", JOY_BUTTON_LEFT_SHOULDER:"LeftShoulder", JOY_BUTTON_RIGHT_SHOULDER:"RightShoulder",
 		JOY_BUTTON_DPAD_UP:"DpadUp", JOY_BUTTON_DPAD_DOWN:"DpadDown", JOY_BUTTON_DPAD_LEFT:"DpadLeft", JOY_BUTTON_DPAD_RIGHT:"DpadRight"}
-	var action := ""
 	if event.button_index == JOY_BUTTON_A and not event.pressed and _placement_tap:
 		_placement_tap = false
 		return
-	if resolve_action.is_valid():
-		action = str(resolve_action.call(names.get(event.button_index, ""), playing))
+	if not event.pressed:
+		if not has_press:
+			return # its press was cancelled (focus, palette, menu) or belonged to someone else
+	elif _area_replay:
+		action = "contextPrimary" # the short tap keeps the action its press resolved to
+	elif resolve_action.is_valid():
+		action = str(resolve_action.call(names.get(event.button_index, ""), context()))
 	else:
 		# Standalone test host; the game supplies its reloadable Lua dispatcher.
 		var defaults := {"A":"contextPrimary" if playing else "accept", "B":"deselect" if playing else "back",
@@ -238,14 +279,27 @@ func _input(event: InputEvent) -> void:
 			"RightStick":"CAMERA_RESET" if playing else "", "DpadRight":"right", "DpadLeft":"left", "DpadUp":"up", "DpadDown":"down",
 			"LeftShoulder":"zoomOut" if playing else "previous", "RightShoulder":"zoomIn" if playing else "next"}
 		action = defaults.get(names.get(event.button_index, ""), "")
-	# A confirms a construction on release, including while RT's palette is up.
-	if event.button_index == JOY_BUTTON_A and (_construction_held or (not event.pressed and _held_mouse.has(_primary_mouse)) or (action == "pressCommand" and _is_placing())):
+	# A places the building, also while RT's palette is up.
+	if event.pressed and event.button_index == JOY_BUTTON_A and action == "pressCommand" and _is_placing():
 		action = "contextPrimary"
+	if event.pressed:
+		_presses[event.button_index] = action
 	if _area_pending and event.button_index == JOY_BUTTON_B and event.pressed:
-		_release_all()
+		_release_all(true) # LT is still down
 		return
-	if event.button_index == JOY_BUTTON_A and _area_pending:
-		action = "contextPrimary"
+	if action.begins_with("team"):
+		_team_button(event.button_index, action, event.pressed)
+		return
+	if action == "pingWheel":
+		if event.pressed:
+			_release_all(true) # the wheel takes the pad: a selection circle, a drag or a group button still held ends here
+			_presses[event.button_index] = action
+			if center_cursor:
+				_pin_cursor()
+			_ping_held = ping.is_valid() and ping.call("open", Vector2.ZERO)
+		elif _ping_held:
+			_finish_ping("place")
+		return
 	if action == "contextPrimary" and not _area_replay and area_selection.is_valid():
 		if event.pressed and center_cursor:
 			_pin_cursor()
@@ -327,7 +381,10 @@ func _input(event: InputEvent) -> void:
 			"down": _tap(KEY_DOWN)
 			"previous": _tap(KEY_TAB, true)
 			"next": _tap(KEY_TAB)
-			"stop": _tap(KEY_S)
+			"attackMove":
+				if center_cursor:
+					_pin_cursor()
+				if attack_move.is_valid(): attack_move.call()
 			"VIEW_HOME_BASE": _tap(KEY_H)
 			"VIEW_LAST_RADAR_EVENT": _tap(KEY_SPACE)
 			"CAMERA_RESET": _tap(KEY_KP_5)
@@ -347,7 +404,33 @@ func _analog_stick(value: Vector2) -> Vector2:
 		return Vector2.ZERO
 	return value / strength * ((minf(strength, 1.0) - deadzone) / (1.0 - deadzone))
 
+## LT held while a building is placed is grid snap, and stays it until released: a second B after the cancel must not become Stop.
+func _track_snap() -> void:
+	if not _left_trigger:
+		_snap_hold = false
+	elif _is_placing():
+		_snap_hold = true
+
+## LT + D-pad: a tap recalls the group on release, holding saves the selection to it.
+func _team_button(button: int, action: String, pressed: bool) -> void:
+	if pressed:
+		_team_holds[button] = 0.0
+		return
+	var recall: bool = _team_holds.has(button) and float(_team_holds[button]) >= 0
+	_team_holds.erase(button)
+	if recall:
+		command_action.emit("recall" + action.capitalize().replace(" ", ""))
+
+func _finish_ping(operation: String) -> void:
+	_ping_held = false
+	ping.call(operation, Vector2.ZERO)
+	_pan_resume_remaining = placement_resume_delay
+	_wait_stick_neutral = true
+
 func _pan_stick(left: Vector2, delta: float) -> void:
+	if _ping_held:
+		if not ping.call("aim", left): _finish_ping("cancel") # the wheel closed by itself
+		return
 	if _formation_held:
 		if not formation.call("aim", left): _release_all()
 		return
@@ -390,7 +473,7 @@ func _pin_cursor() -> void:
 	input_generated.emit(motion)
 
 func _camera_stick(right: Vector2, delta: float) -> void:
-	if _formation_held or _area_pending or _construction_held or _pan_resume_remaining > 0 or _wait_stick_neutral:
+	if _ping_held or _formation_held or _area_pending or _construction_held or _pan_resume_remaining > 0 or _wait_stick_neutral:
 		return
 	if right.x != 0:
 		camera_rotation.emit(right.x * camera_rotation_speed * delta)
@@ -410,7 +493,14 @@ func _process(delta: float) -> void:
 	if _native_menu_focus():
 		_release_all()
 		return
-	if _formation_held and (not _gameplay() or _suspended): _release_all()
+	if (_formation_held or _ping_held or not _team_holds.is_empty()) and (not _gameplay() or _suspended): _release_all()
+	_track_snap()
+	for button in _team_holds.keys():
+		if float(_team_holds[button]) >= 0:
+			_team_holds[button] += delta
+			if float(_team_holds[button]) >= TEAM_HOLD_SECONDS:
+				_team_holds[button] = -1.0
+				command_action.emit("save" + str(_presses.get(button, "")).capitalize().replace(" ", ""))
 	if _area_pending:
 		if not _gameplay() or _suspended:
 			_release_all()

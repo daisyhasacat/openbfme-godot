@@ -104,6 +104,7 @@ ALLOWLIST = {
     "menustyle_settings_test.gd": "temporary Options.ini and shell/game spies",
     "net_score_continue_test.gd": "score transitions against shell/audio stubs",
     "object_shadow_margin_test.gd": "W3DInstancer shadow pose margin and object_shadows.gd LOD wiring without retail assets",
+    "controller_art_test.gd": "the controller art drawn from SVG text, without the local copies",
     "controller_menu_test.gd": "controller menu mapping against a stub shell",
     "controller_routing_test.gd": "controller input routing and scaled, letterboxed pointer motion/clicks",
     "online_list_test.gd": "online list parsing and paging against synthetic responses",
@@ -113,6 +114,9 @@ ALLOWLIST = {
     "wotr_preview_visibility_test.gd": "hidden War of the Ring preview rendering and reveal; synthetic shell, no retail assets or readback",
     "save_failure_menu_test.gd": "late save refusals resume the shell and replace the loading canvas; synthetic world and shell",
     "weatherfx_test.gd": "the Enhanced weather's effects against a stub GameWorld and synthetic images",
+    "metal_engine_check_test.gd": "the Metal copy-queue engine version rule against synthetic versions",
+    "version_corner_test.gd": "the menus' version corner stacks a multi-line version, the Logs link and the update note without overlap; Release autoload, no shell font",
+    "second_view_button_test.gd": "the Pop out view button sits below AdaptiveHUD's top bar; stub game and bar",
 }
 SCRIPT_TIMEOUT = 20
 
@@ -148,7 +152,7 @@ DENYLIST = {
         macos_trackpad packed_model_texture pathperf1_render perf3_cull perfclient_views play3 player_house_color player_message_log
         pose_buffer pose_buffer_cull_query pose_buffer_query_trigger
         renderwait1_teardown road_shading selperf shellfix1 spellbook_reload terrain_lighting uberjoin1 ui4_resize
-        controller_main_menu formation_placement mixed_formation_placement online16_fix_bridge p16_ui_dictionary
+        controller_groups controller_palette controller_main_menu formation_placement mixed_formation_placement online16_fix_bridge p16_ui_dictionary
         p16_ui_legacy_shape spellbook_rightclick cah_camera_retail shellfb1_cursor shellfb1_spell_store_escape
     """) | {"object_corpus_sweep.gd"}, "manual: needs private RotWK/BFME2 assets and game/frame setup"),
     **dict.fromkeys(scripts("""

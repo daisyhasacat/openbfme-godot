@@ -5,6 +5,7 @@ controller={
     controls=require('lib.controller.controls'),
     ui=require('lib.controller.palantir'),
 }
-function controller.action(button, inMatch, palette)
-    return controller.controls.action(button,inMatch and (palette and 'palantir' or 'game') or 'menu')
+-- context: menu, game, ring or placement (controller_input.gd context())
+function controller.action(button, context)
+    return controller.controls.action(button,context)
 end

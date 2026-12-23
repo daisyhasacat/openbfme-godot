@@ -4,7 +4,14 @@ var execute: Callable
 var hud: Callable
 var bridge: Node
 var object_info: Callable
-var _cycle := {"heroes": -1, "builders": -1}
+var _cycle := {"heroes": -1, "builders": -1, "production": -1}
+const CYCLE_ROLES := {"cycleHeroes": "heroes", "cycleBuilders": "builders", "cycleProduction": "production"}
+const TEAM_ORDER := [1, 2, 3, 4, 5, 6, 7, 8, 9, 0] # the number row
+const STANCE_NAMES := {"aggressive": "Aggressive", "battle": "Battle", "hold_ground": "Hold Ground"}
+const NOTICE_SECONDS := 1.2
+var _team := 0 # the group LB / RB step from when the selection is no group
+var _notice: Label
+var _notice_left := 0.0
 var _panel: Control
 var _bottom: VBoxContainer
 var _commands: HBoxContainer
@@ -24,6 +31,8 @@ var _owns_store := false
 var _native_layout_active := false
 var _was_playing := false
 var _armed_focus := ""
+var _focused := "" # the highlighted command, kept while the palette is closed: a building picked there is placed after RT is let go
+var _selected := []
 var _selection_key := ""
 var _shortcut_art: TextureRect
 var _palette_opened_at := 0
@@ -45,6 +54,14 @@ func _ready() -> void:
 	_keyboard_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_keyboard_hint.hide()
 	add_child(_keyboard_hint)
+	_notice = Label.new()
+	_notice.name = "Notice"
+	_notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_notice.add_theme_color_override("font_color", Color("f2dca1"))
+	_notice.add_theme_color_override("font_outline_color", Color.BLACK)
+	_notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_notice.hide()
+	add_child(_notice)
 	_panel = Control.new()
 	_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -199,6 +216,9 @@ func _configure() -> void:
 	for i in 4: _shortcut_layout.append(fields.slice(10+i*5,15+i*5))
 
 func _process(delta: float) -> void:
+	if _notice.visible:
+		_notice_left -= delta
+		_notice.visible = _notice_left > 0 and bridge._gameplay()
 	var live: Node = hud.call()
 	var held: bool = live.is_logic_held() if is_instance_valid(live) else true
 	if not held:
@@ -237,6 +257,12 @@ func _sync_selection(live: Node) -> void:
 		return
 	_selection_key = key
 	_armed_focus = ""
+	# A command waiting for its target belongs to the objects it came from. Losing some of them keeps it.
+	var selected := Array(live.get_selection())
+	if (bridge.keyboard_mode or bridge.device >= 0) and not _selected.is_empty() and not _selected.any(func(id) -> bool: return id in selected):
+		_cancel_pending(live)
+		_focused = ""
+	_selected = selected
 	_render_hash = -1
 	_navigate("backPalette")
 
@@ -259,6 +285,9 @@ func _refresh() -> void:
 					continue
 				seen[entry.name] = true
 				_entries.append(entry)
+			# The fortress's build list stays on the side bar while one of its submenus is open; here both share one row.
+			if _entries.any(func(entry): return entry.get("command", "") == "POP_VISIBLE_COMMAND_RANGE"):
+				_entries = _entries.filter(func(entry): return entry.get("command", "") != "DOZER_CONSTRUCT")
 			# Keep destructive actions after production, upgrades and other commands.
 			var demolition := _entries.filter(func(entry): return entry.get("command", "") == "SELL")
 			_entries = _entries.filter(func(entry): return entry.get("command", "") != "SELL")
@@ -379,7 +408,12 @@ func action(value: String) -> void:
 		if live != null and live.is_ready() and live.has_method("controller_deselect"):
 			live.controller_deselect()
 		return
-	if value in ["cycleHeroes", "cycleBuilders", "selectAll", "jumpToSelection"]:
+	if value in ["stop", "nextStance", "previousTeam", "nextTeam"] or value.begins_with("recallTeam") or value.begins_with("saveTeam"):
+		var live: Node = hud.call()
+		if live != null and live.is_ready():
+			_order(live, value)
+		return
+	if value in ["selectAll", "jumpToSelection"] or CYCLE_ROLES.has(value):
 		var live: Node = hud.call()
 		if live == null or not live.is_ready():
 			return
@@ -392,7 +426,7 @@ func action(value: String) -> void:
 				ids.append(unit.id)
 			live.select_controller_group(ids)
 		else:
-			var role := "heroes" if value == "cycleHeroes" else "builders"
+			var role: String = CYCLE_ROLES[value]
 			var units: Array = live.get_controller_objects(role)
 			if not units.is_empty():
 				_cycle[role] = (int(_cycle[role]) + 1) % units.size()
@@ -417,6 +451,51 @@ func action(value: String) -> void:
 	else:
 		_navigate(value)
 	_refresh()
+
+## The LT orders and the control groups. The groups are the game's own (Ctrl + 1 .. 0 on the keyboard makes the same ones).
+func _order(live: Node, value: String) -> void:
+	match value:
+		"stop": live.controller_stop()
+		"nextStance":
+			var stance: String = live.controller_next_stance()
+			if not stance.is_empty():
+				_show_notice(STANCE_NAMES[stance])
+		"previousTeam", "nextTeam":
+			var filled := {}
+			for team in live.get_controller_teams():
+				filled[int(team.group)] = true
+				if team.selected:
+					_team = int(team.group)
+			var step := -1 if value == "previousTeam" else 1
+			var at := TEAM_ORDER.find(_team)
+			for i in range(1, TEAM_ORDER.size() + 1): # the last step is the group itself: with one group, a second press centres on it
+				var next: int = TEAM_ORDER[posmod(at + step * i, TEAM_ORDER.size())]
+				if filled.has(next):
+					_recall(live, next)
+					return
+		_:
+			var group := int(value.right(1))
+			if value.begins_with("recallTeam"):
+				_recall(live, group)
+			elif live.controller_team("save", group):
+				_team = group
+				_show_notice("Group %d saved" % group)
+
+func _recall(live: Node, group: int) -> void:
+	if live.controller_team("recall", group):
+		_team = group
+		_show_notice("Group %d" % group)
+
+## A short line under the reticle: what a pad order did.
+func _show_notice(text: String) -> void:
+	var view := get_viewport().get_visible_rect().size
+	_notice.add_theme_font_size_override("font_size", maxi(14, int(view.y / 45)))
+	_notice.add_theme_constant_override("outline_size", maxi(3, int(view.y / 240)))
+	_notice.text = text
+	_notice.size = Vector2(view.x * 0.4, view.y / 30)
+	_notice.position = Vector2(view.x * 0.3, view.y * 0.58)
+	_notice_left = NOTICE_SECONDS
+	_notice.show()
 
 func _activate(entry: Dictionary, cancel: bool) -> void:
 	# Reference palantir.lua: an armed preview/ability confirms its world target.
@@ -491,9 +570,23 @@ func _selection_tooltip() -> void:
 	if _state[1] == "commands" and not _entries.is_empty():
 		_native_tooltip(_entries[clampi(int(_state[2]) - 1, 0, _entries.size() - 1)])
 	else:
+		_focus("shortcuts")
 		_clear_native_tooltip()
 
+## The highlight moved: what the last command left waiting for a target goes with it.
+func _focus(key: String) -> void:
+	if key == _focused:
+		return
+	if not _focused.is_empty():
+		_cancel_pending(_source)
+	_focused = key
+
+func _cancel_pending(live: Node) -> void:
+	if is_instance_valid(live) and live.has_method("controller_cancel_pending"):
+		live.controller_cancel_pending()
+
 func _native_tooltip(entry: Dictionary) -> void:
+	_focus("%s:%s:%s:%s" % [entry.get("name", ""), entry.get("slot", -1), entry.get("id", 0), entry.get("spell", -1)])
 	if is_instance_valid(_source) and _source.has_method("set_controller_hover"):
 		_source.set_controller_hover(int(entry.get("slot", -1)), bool(entry.get("in_palantir", true)), int(entry.get("id", 0)), int(entry.get("spell", -1)))
 	# Highlight readies builder construction and targeted portrait abilities exactly

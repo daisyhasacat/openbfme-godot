@@ -30,6 +30,10 @@ func _ready() -> void:
 func _process(_delta: float) -> void:
 	var playing: bool = game._state == game.State.PLAYING and is_instance_valid(game._hud)
 	button.visible = playing and not game._control_bar_hidden and DisplayServer.get_name() != "headless" and not OS.has_feature("mobile")
+	# Below AdaptiveHUD's top bar while it shows: at the fixed spot the button covered its "Battle controls" label
+	var adaptive: Node = game.get_node_or_null("AdaptiveHUD")
+	var top: Rect2 = adaptive.top_panel_rect() if adaptive != null and adaptive.has_method("top_panel_rect") else Rect2()
+	button.position = Vector2(top.position.x, top.end.y + 8) if top.has_area() else Vector2(16, 48)
 	# AdaptiveHUD publishes its rectangles earlier each frame. Include this
 	# button in the native HUD's input exclusion list before the next input pass.
 	if button.visible:

@@ -468,6 +468,10 @@ func style_corner(shell: Object, size: Vector2, errors: Array) -> void:
 	var y := margin
 	for line: Control in [_watermark.get_node("Version"), _watermark.get_node("OpenLogs"), _update_note]:
 		var h: float = menu_text.apply(line, shell, size, menu_text.CORNER_PX, errors)
+		# apply() gives one line's height; the version has a second line (the commit), which the Logs link covered
+		if line is Label and line.autowrap_mode == TextServer.AUTOWRAP_OFF:
+			var lines: int = line.text.count("\n") + 1
+			h = h * lines + line.get_theme_constant("line_spacing") * (lines - 1)
 		line.offset_right = -margin
 		line.offset_top = y
 		line.offset_bottom = y

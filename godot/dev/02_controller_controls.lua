@@ -5,6 +5,8 @@ package.preload['lib.controller.controls'] = function()
     local keys=require('lib.keybinds')
     return {action=function(button, context)
         if not config.enabled then return '' end
-        return (keys.controller[context] or {})[button] or ''
+        local bindings=keys.controller[context]
+        if not bindings then error('unknown controller context: '..tostring(context)) end
+        return bindings[button] or ''
     end}
 end

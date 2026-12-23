@@ -12,6 +12,8 @@
 ##   menus    with the quit menu open a held G opens nothing; Esc over an open wheel closes it and leaves the quit menu shut
 ##   options  OpenBFMEPingWheel = no (the Options screen's apply): a held G opens nothing and is the game's; OpenBFMEPingKey = altg / j: those keys open
 ##            it; back to the held G
+##   pad      the controller: LT and Y held open the wheel at the reticle, the left stick pushed up selects "Attack here" while the camera stays, letting go
+##            of Y places it; B closes an open wheel without a ping. Run it last: the controller owns the pointer from its first event on
 ##   hash     (with --pingwheel-hash=quiet|pings) the logic's frame hashes after 60 logic frames, with or without pings placed meanwhile: the test compares
 ##            two runs (pings never reach the simulation)
 ##   optshot  the OpenBFME options screen's Interface tab with the two ping rows (pingwheel-options.png; for the proof, opened over the quit menu)
@@ -109,6 +111,53 @@ func wait_burst() -> void:
 
 
 # ---- scenarios ---------------------------------------------------------------------------------------------------------------------------------------
+
+func _pad_button(index: JoyButton, down: bool) -> void:
+	var e := InputEventJoypadButton.new()
+	e.button_index = index
+	e.pressed = down
+	Input.parse_input_event(e)
+	await game._step(3)
+
+
+func _pad_axis(axis: JoyAxis, value: float) -> void:
+	var e := InputEventJoypadMotion.new()
+	e.axis = axis
+	e.axis_value = value
+	Input.parse_input_event(e)
+	await game._step(3)
+
+
+func _scenario_pad() -> String:
+	await wait_burst()
+	await _pad_axis(JOY_AXIS_TRIGGER_LEFT, 1.0)
+	await _pad_button(JOY_BUTTON_Y, true)
+	if not wheel.is_open():
+		return "LT + Y did not open the wheel"
+	var ground: Vector2 = hud.pixel_to_world(game.get_viewport().get_visible_rect().get_center())
+	var camera: Vector2 = hud.get_camera().position
+	await _pad_axis(JOY_AXIS_LEFT_Y, -1.0)
+	if wheel.selection() != board.kind_index("attack"):
+		return "the stick up selects kind %d, not attack" % wheel.selection()
+	if hud.get_camera().position != camera:
+		return "the stick that points the wheel moved the camera"
+	var shown: int = board.shown_total
+	await _pad_button(JOY_BUTTON_Y, false)
+	await _pad_axis(JOY_AXIS_LEFT_Y, 0.0)
+	if wheel.is_open() or board.shown_total != shown + 1:
+		return "letting go of Y placed %d pings, wheel open: %s" % [board.shown_total - shown, wheel.is_open()]
+	if not has_event(int(board.KINDS[board.kind_index("attack")].radar), ground):
+		return "the minimap has no ping at the reticle %s: %s" % [ground, radar_events()]
+	await _pad_button(JOY_BUTTON_Y, true)
+	var opened: bool = wheel.is_open()
+	await _pad_button(JOY_BUTTON_B, true)
+	await _pad_button(JOY_BUTTON_B, false)
+	await _pad_button(JOY_BUTTON_Y, false)
+	await _pad_axis(JOY_AXIS_TRIGGER_LEFT, 0.0)
+	if not opened or wheel.is_open() or board.shown_total != shown + 1:
+		return "B: opened %s, still open %s, pings %d" % [opened, wheel.is_open(), board.shown_total - shown]
+	return ""
+
 
 func _scenario_wheel() -> String:
 	var c := centre()

@@ -16,7 +16,7 @@ func _run() -> void:
 		{"player":"Player_1", "faction":"FactionMen", "human":true},
 		{"player":"Player_2", "faction":"FactionMordor", "human":false}]})
 	assert(loaded.ok, str(loaded))
-	var player = world.execute_lua("for id,p in pairs(bfme.players) do if p.name=='Player_1' then return id end end")
+	var player = world.execute_lua("for id,p in pairs(bfme.players) do if p.name=='Player_1' then return p.id end end")
 	assert(player.ok and not player.output.is_empty(), str(player))
 	var position := Vector2(1800, 1800)
 	var porter = world.create_object("MenPorter", int(player.output), position.x, position.y, 0)

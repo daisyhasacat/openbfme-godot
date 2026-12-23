@@ -83,7 +83,7 @@ LegalBuildCode isLocationLegalToBuild(GameLogic &logic, const Coord3D &pos, cons
 // lane BUILDCLEAR-1: RotWK BuildAssistant::isLocationClearOfObjects RW 0x796D37 (tier A = BFME2 0x794879, decomp BuildAssistant.cpp:2634); `options` are the
 // LocationLegalFlags bits 0x20 / 0x40 / 0x100 / 0x200 / 0x400 it tests, `ignoreFogged` its seventh argument (the caller's bit 0x80). See BuildPlacement.cpp.
 bool isLocationClearOfObjects(GameLogic &logic, const Coord3D &pos, const ThingTemplate &build, float angle, Object *builder, unsigned options, bool ignoreFogged,
-	const std::vector<ObjectID> *ignored = nullptr);
+	const std::vector<ObjectID> *ignored = nullptr, const Player *player = nullptr); // `player`: OpenBFME, whose view the exit strip test takes without a builder
 // the 2D collision of two template geometries at positions and angles (ZH PartitionManager::geomCollidesWithGeom, footprint only)
 struct Footprint
 {

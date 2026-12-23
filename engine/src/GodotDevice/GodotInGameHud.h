@@ -160,12 +160,17 @@ public:
 	int get_controller_primary_button(float selection_assist_radius = 0.0f) const;
 	bool controller_attack_move();
 	bool controller_select_type();
+	bool controller_stop();
+	String controller_next_stance();
+	bool controller_team(const String &action, int group);
+	Array get_controller_teams();
 	bool controller_select_area(float radius, bool commit);
 	bool controller_formation(const String &action, const Vector2 &direction);
 	void set_placement_snap(bool active, float spacing);
 	float rotate_placement_grid();
 	Dictionary get_controller_target(float selection_assist_radius);
 	void controller_deselect();
+	bool controller_cancel_pending(); // ends a placement or an ability waiting for its target, at once and with no click
 	void deselect_all();
 	bool touch_build(const String &action, const Vector2 &value);
 	void controller_placement_aim(const Vector2 &direction);

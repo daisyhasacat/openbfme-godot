@@ -10,7 +10,7 @@ func _run() -> void:
 	root.add_child(world)
 	assert(world.setup(fs).ok)
 	assert(world.load_map("map mp fall back 4p", {"slots":[{"player":"Player_1","faction":"FactionElves","human":true}]}).ok)
-	var player = world.execute_lua("for id,p in pairs(bfme.players) do if p.name=='Player_1' then p.money=100000; return id end end")
+	var player = world.execute_lua("for id,p in pairs(bfme.players) do if p.name=='Player_1' then p.money=100000; return p.id end end")
 	assert(player.ok)
 	var hub_template = "MenWallHubSmall" if "--men" in OS.get_cmdline_user_args() else "ElvenCastleWallHub"
 	var hub = world.create_object(hub_template,int(player.output),1800,1800,0)
@@ -20,7 +20,7 @@ func _run() -> void:
 	root.add_child(camera)
 	var hud = ClassDB.instantiate("InGameHudNode")
 	root.add_child(hud)
-	assert(hud.setup(fs,world,camera,"Player_1",{"camera_start":Vector3(2000,0,-1800),"alternate_mouse":true}).ok)
+	assert(hud.setup(fs,world,camera,"Player_1",{"camera_start":Vector3(1700,0,-1800),"alternate_mouse":true}).ok)
 	world.set_shroud_drawn(false)
 	hud.set_controller_layout(true)
 	hud.select_controller_group(PackedInt64Array([hub]))
@@ -31,15 +31,16 @@ func _run() -> void:
 		if command.get("template", "") == hub_template: span = command
 	assert(not span.is_empty(),str(hud.get_command_buttons()))
 	assert(hud.activate_command(span.slot,span.in_palantir,false))
-	hud.inject_mouse_move(hud.world_to_pixel(Vector2(2400,1800)))
+	hud.inject_mouse_move(hud.world_to_pixel(Vector2(1500,1800))) # west: a cliff cuts the ground east of x 2050
 	for i in 6: await process_frame
 	var preview: Dictionary = hud.get_placement_ghost_state()
 	var segment := 0
 	var highlighted := 0
 	var plain := 0
 	for icon in preview.icons:
-		if "Hub" in str(icon.template) or icon.code != 0:
+		if "Hub" in str(icon.template):
 			continue
+		assert(icon.code == 0, "the span must stand on legal ground: " + str(preview.icons)) # blocked segments are red and still count in the alternation
 		var gold: bool = icon.tint.a > 0 and icon.tint.r > 0 and icon.tint.b == 0
 		assert(gold == (segment % 2 == 1), "segment %d tint %s: %s" % [segment, str(icon.tint), str(preview.icons)])
 		if gold: highlighted += 1
