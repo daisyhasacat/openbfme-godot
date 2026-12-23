@@ -110,6 +110,9 @@ ALLOWLIST = {
     "wotr_preview_visibility_test.gd": "hidden War of the Ring preview rendering and reveal; synthetic shell, no retail assets or readback",
     "save_failure_menu_test.gd": "late save refusals resume the shell and replace the loading canvas; synthetic world and shell",
     "weatherfx_test.gd": "the Enhanced weather's effects against a stub GameWorld and synthetic images",
+    "metal_engine_check_test.gd": "the Metal copy-queue engine version rule against synthetic versions",
+    "version_corner_test.gd": "the menus' version corner stacks a multi-line version, the Logs link and the update note without overlap; Release autoload, no shell font",
+    "second_view_button_test.gd": "the Pop out view button sits below AdaptiveHUD's top bar; stub game and bar",
 }
 SCRIPT_TIMEOUT = 20
 

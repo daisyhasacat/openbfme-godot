@@ -792,6 +792,10 @@ func _ready() -> void:
 		keyboard.shell = func() -> Node: return _shell
 		add_child(keyboard)
 	print("STARTUP game ready at %d ms" % Time.get_ticks_msec())
+	# Godot before 4.7.2 crashes on Metal when a map loads many materials (scripts/metal_engine_check.gd): say so before it happens
+	var metal_problem: String = preload("res://scripts/metal_engine_check.gd").current_problem()
+	if not metal_problem.is_empty():
+		push_error("ENGINE: " + metal_problem)
 	_startup_shortcut = preload("res://scripts/startup_shortcut.gd").new()
 	add_child(_startup_shortcut)
 	var recording_error := _set_recording_args(OS.get_cmdline_args() + OS.get_cmdline_user_args())

@@ -93,6 +93,10 @@ func _exit_tree():
  if _store_owned and is_instance_valid(_live):_live.close_spell_store()
  Engine.remove_meta('adaptive_hud_rects');Engine.remove_meta('adaptive_hud_active');Engine.remove_meta('adaptive_hud_replaces_native');Engine.remove_meta('touch_build_controls')
 
+## The top bar's rectangle on screen, empty while it is hidden: other overlays (second_view.gd's Pop out view) sit below it
+func top_panel_rect()->Rect2:
+ return _top.get_global_rect() if is_instance_valid(_top) and _top.visible else Rect2()
+
 func cycle_mode():
  var modes=['classic','modern','hidden'];mode=modes[(modes.find(mode)+1)%3]
  _config.set_value('hud','mode',mode)
