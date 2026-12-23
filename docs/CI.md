@@ -29,3 +29,16 @@ To reproduce the unit stage, run `openbfme_tests` from the build directory after
 building and generating the synthetic audio fixtures. Do not filter out failing
 tests to make CI pass; inspect the uploaded logs. A complete Windows runner
 execution and a hosted macOS execution are needed to confirm platform coverage.
+
+## Windows game to download
+
+[The Windows game package workflow](../.github/workflows/windows-package.yml) runs on
+every push to a branch and builds a playable game: `openbfme-<version>-windows-x64.zip`
+in the run's Artifacts section, kept for 14 days. GitHub asks for a sign-in to
+download it. Unpack it and start `OpenBFME.exe`; the player supplies their own
+supported game installs, and `README_TESTERS.txt` in the zip explains the rest.
+
+`tools/release/package.sh` makes the zip from committed files only and audits it,
+then a second job starts the game from it on Windows, without game files. The zip
+is a test build: it is not signed, so Windows SmartScreen may warn about it, and it
+has no launcher, because the launcher would replace it with a published release.
