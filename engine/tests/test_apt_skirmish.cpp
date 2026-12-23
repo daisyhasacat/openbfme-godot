@@ -1224,13 +1224,13 @@ TEST_CASE("stops S-178 / S-179: the lobby reports its inferences, the profile ga
 	CHECK(fx.screen->setup()->info().slots[0].handicap == -25);
 	GadgetComboBoxSetSelectedPos(handicap, 0, false);
 	CHECK(fx.screen->setup()->info().slots[0].handicap == 0);
-	// lane RULES-1: the rule rows of mode 0 (RW 0x960A46 / 0x960A5D: 2 combos + OpenBFME's Legendary Heroes row, 3 check boxes + lane CHEAT-1's Cheat
+	// lane RULES-1: the rule rows of mode 0 (RW 0x960A46 / 0x960A5D: 2 combos + OpenBFME's Legendary Heroes, Fortress, Peace Time and Command Point Scaling rows, 3 check boxes + lane CHEAT-1's Cheat
 	// Mode row); the clan tab answers 0
 	std::string value;
 	REQUIRE(fx.wm->getExtern("MpGameRules::NumCheckBoxes", value) == AptExternResult::Value);
 	CHECK(value == "4");
 	REQUIRE(fx.wm->getExtern("MpGameRules::NumComboBoxes", value) == AptExternResult::Value);
-	CHECK(value == "5");
+	CHECK(value == "6");
 	REQUIRE(fx.wm->getExtern("AptMpGameRules::ShowClans", value) == AptExternResult::Value);
 	CHECK(value == "0");
 	// SuppressStrategicPromo is a provider remembered for the screen only ([S-179]; lane WOTR-1: RW 0x9296A3 answers "1" / "0")
@@ -1942,9 +1942,9 @@ TEST_CASE("rules1 retail lobby: the Rules tab shows RotWK's rows (Initial Resour
 	const std::string *t2 = fx.wm->aptText("APT:RuleComboBox_2");
 	REQUIRE(t2);
 	CHECK(t2->find("Legendary Heroes") != std::string::npos);
-	const std::string *t3 = fx.wm->aptText("APT:RuleComboBox_3");
-	REQUIRE(t3);
-	CHECK(t3->find("Command Point Scaling") != std::string::npos);
+	const std::string *t5 = fx.wm->aptText("APT:RuleComboBox_5"); // rows 3 and 4: Fortress construction, Peace Time
+	REQUIRE(t5);
+	CHECK(t5->find("Command Point Scaling") != std::string::npos);
 	const std::string *c0 = fx.wm->aptText("APT:RuleCheckBox_0");
 	REQUIRE(c0);
 	CHECK(*c0 == "Allow Custom Heroes");

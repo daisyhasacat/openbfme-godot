@@ -5,6 +5,7 @@
 #include "BigTestUtil.h"
 #include "Common/ArchiveFile.h"
 #include "Common/JobSystem.h"
+#include <algorithm>
 #include <tuple>
 #include <chrono>
 #include <iostream>

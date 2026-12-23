@@ -263,7 +263,7 @@ TEST_CASE("onezip1: the console filter ends while a child holds the stream, and 
 		if (fd <= 2)
 			continue;
 		const std::string target = fdIdentity(clean, fd);
-		if (!before.empty() && target == before)
+		if (beforeLen > 0 && target == std::string(before, (size_t)beforeLen))
 			leaked.push_back(std::to_string(fd) + " -> " + target);
 	}
 	CHECK_MESSAGE(leaked.empty(), "the child inherited the saved console: " << (leaked.empty() ? "" : leaked[0]));

@@ -32,7 +32,7 @@ func run(fs: RefCounted, setup: RefCounted, problem: String, test_pick: Dictiona
 	_fs = fs
 	_setup = setup
 	layer = 90
-	var discovery: Dictionary = await get_node("/root/Release").run_startup_task(
+	var discovery: Dictionary = await get_tree().root.get_node("Release").run_startup_task(
 		func() -> Dictionary: return {"ok":true,"found":setup.discover()})
 	if not discovery.ok: return discovery
 	_found = discovery.found
@@ -94,7 +94,7 @@ func _check_folders(rotwk: String, bfme2: String) -> Dictionary:
 func _mount_and_remember(rotwk: String, bfme2: String) -> Dictionary:
 	var bfme2_only := rotwk.is_empty()
 	var work: Callable = _fs.mount_bfme2_path.bind(bfme2) if bfme2_only else _fs.mount_retail_paths.bind(rotwk, bfme2)
-	var mount: Dictionary = await get_node("/root/Release").run_startup_task(work)
+	var mount: Dictionary = await get_tree().root.get_node("Release").run_startup_task(work)
 	print("FIRST RUN mount: ok %s" % str(mount.ok))
 	if not mount.ok:
 		for e in mount.errors:

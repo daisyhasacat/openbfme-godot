@@ -650,9 +650,9 @@ TEST_CASE("starting base: zero-offset units search around the base or rally inst
 		REQUIRE(result.placed.size() == (building ? 2 : 1));
 		const auto &placed = result.placed.back();
 		CHECK(placed.templateName == "StartMarker");
-		// Native starting units search around the base, independently of its rally waypoint.
-		const float x = 300.0f;
-		const float y = 300.0f;
+		// The search centre (StartingBase.cpp, RW 0x62ADC4 .. 0x62AE34): the rally waypoint, else half the structure's bounding sphere radius south of the start
+		const float x = explicitRally ? 600.0f : 300.0f;
+		const float y = explicitRally ? 600.0f : (building ? 300.0f - 0.5f * CombatQueries::boundingSphereRadius(*w.byId(result.placed.front().id)) : 300.0f);
 		const double distance = std::hypot(placed.position.x - x, placed.position.y - y);
 		const double radius = castle ? 80.0 : (building ? CombatQueries::boundingCircleRadius(*w.byId(result.placed.front().id)) : 50.0);
 		CHECK(distance >= radius - 0.001); // tolerance: float32 trig and stored coordinates on the search ring

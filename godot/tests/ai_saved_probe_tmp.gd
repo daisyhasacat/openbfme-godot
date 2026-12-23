@@ -6,12 +6,14 @@ func _run():
  var world=GameWorld.new()
  root.add_child(world)
  assert(world.setup(fs).ok)
- var path="/Users/hailey/Library/Application Support/My The Lord of the Rings, The Rise of the Witch-king Files/Save/Saved Game 6.obfmesave"
+ var args:=OS.get_cmdline_user_args() # -- <save file> <replay to write>
+ assert(args.size()==2,"usage: -- <save file> <replay to write>")
+ var path:=args[0]
  world.set_logic_thread(false)
  var prep=world.prepare_save_load(path)
  assert(prep.ok,str(prep))
  print("RESOLVED ",JSON.stringify(prep.resolved))
- print("SAVED START ",world.start_save_load({"logic_thread":false,"record":"/private/tmp/ai-stall-probe.obfme2replay"}))
+ print("SAVED START ",world.start_save_load({"logic_thread":false,"record":args[1]}))
  print("SAVED STEP ",world.save_load_step(1000))
  print("AI BUILD ",JSON.stringify(world.get_ai_build_report()))
  print("AI TACTICS ",JSON.stringify(world.get_ai_report()))

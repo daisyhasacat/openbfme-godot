@@ -508,7 +508,7 @@ TEST_CASE("AI difficulty production: all four levels, registered AI gate, clamp 
 	{
 		computer->setSkirmishDifficulty(difficulty);
 		CHECK(BuildAssistant::calcCostToBuild(*unit, computer, nullptr, -1) == (difficulty == 3 ? 85 : 101));
-		CHECK(BuildAssistant::calcTimeToBuild(*unit, computer, nullptr, -1, fx.logic->productionSettings(), *fx.logic) == (difficulty == 3 ? 43 : 50));
+		CHECK(BuildAssistant::calcTimeToBuild(*unit, computer, nullptr, -1, fx.logic->productionSettings(), *fx.logic) == (difficulty == 3 ? 42 : 50));
 	}
 	human->setSkirmishDifficulty(3);
 	CHECK(BuildAssistant::calcCostToBuild(*unit, human, nullptr, -1) == 101);
@@ -517,9 +517,10 @@ TEST_CASE("AI difficulty production: all four levels, registered AI gate, clamp 
 	hero.cost = 101;
 	hero.seconds = 10;
 	const int index = computer->heroes().addRecord(hero);
-	// TARGET RW 0x780AD3/0x780B72: the wrapper applies the discount after recordCost/recordFrames.
-	CHECK(computer->heroes().costAt(*fx.logic, *computer, index, nullptr) == 72);
-	CHECK(computer->heroes().framesForProductionID(*fx.logic, *computer, hero.productionID, nullptr) == 36);
+	// RW 0x780AD3 / 0x780B72: the wrapper discounts a second time for the PRODUCER's player (PlayerHeroList.cpp brutalHeroValue); without a producer only
+	// the first discount applies: trunc(101 * 0.85) and floor(50 * 0.85)
+	CHECK(computer->heroes().costAt(*fx.logic, *computer, index, nullptr) == 85);
+	CHECK(computer->heroes().framesForProductionID(*fx.logic, *computer, hero.productionID, nullptr) == 42);
 	// Donor CappedDiscount has no lower clamp; mod data can raise cost/time with a negative reduction.
 	fx.store.data().brutalCheats.buildCostReduction = -0.5f;
 	fx.store.data().brutalCheats.buildTimeReduction = -0.5f;

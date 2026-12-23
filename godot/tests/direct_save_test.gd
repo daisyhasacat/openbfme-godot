@@ -20,7 +20,7 @@ func _run() -> void:
 	var game := Game.new(); root.add_child(game)
 	var flow := Flow.new(game)
 	assert(flow.save_game().ok)
-	assert(game._world.calls == [["/tmp/openbfme-direct-save-test/Quick Save.obfmesave", {"description": "Quick Save", "kind": 2}]])
+	assert(game._world.calls == [[flow.save_dir() + "/Quick Save.obfmesave", {"description": "Quick Save", "kind": 2}]])
 	for name in ["", "..", "../outside", "folder/file", "bad:name", "a".repeat(101)]:
 		assert(not flow.save_game(name).ok)
 	game._state = Game.State.MENU

@@ -299,7 +299,7 @@ TEST_CASE("bfme2camp1 the script engine snapshot: version 5 (CASTLEAREA-1's trig
 	XferSave plain;
 	e.xfer(plain);
 	REQUIRE_FALSE(plain.data().empty());
-	CHECK(plain.data()[0] == 11); // fork 7 (camera travel), upstream 8 (object counts), 9 (EVA positions) and 10 (topple points) under fork version 11 (ScriptEngineXfer.cpp)
+	CHECK(plain.data()[0] == 12); // fork 7 (camera travel), upstream 8 (object counts), 9 (EVA positions), 10 (topple points) and 11 (team references) under fork version 12 (ScriptEngineXfer.cpp)
 	XferLoad plainBack(plain.data());
 	CHECK_NOTHROW(e.xfer(plainBack));
 	CHECK(plainBack.atEnd());
@@ -308,7 +308,7 @@ TEST_CASE("bfme2camp1 the script engine snapshot: version 5 (CASTLEAREA-1's trig
 	XferSave edited;
 	e.xfer(edited);
 	REQUIRE_FALSE(edited.data().empty());
-	CHECK(edited.data()[0] == 11);
+	CHECK(edited.data()[0] == 12);
 	CHECK(edited.data().size() > plain.data().size());
 	XferLoad back(edited.data());
 	CHECK_NOTHROW(e.xfer(back));

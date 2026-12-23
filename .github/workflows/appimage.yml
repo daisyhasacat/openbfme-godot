@@ -62,7 +62,8 @@ jobs:
           desktop-file-validate "$RUNNER_TEMP/OpenBFME.AppDir/openbfme.desktop"
           mkdir -p dist
           export ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 VERSION="$version"
-          export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+          export SOURCE_DATE_EPOCH
           "$RUNNER_TEMP/appimage-tools/appimagetool" --no-appstream --runtime-file "$RUNNER_TEMP/appimage-tools/runtime-x86_64" "$RUNNER_TEMP/OpenBFME.AppDir" "dist/OpenBFME-$version-x86_64.AppImage"
           cd dist
           sha256sum ./*.AppImage > SHA256SUMS.txt

@@ -132,7 +132,7 @@ TEST_CASE("APPROACH-859: RW 0x851607 / 0x405553, a diagonal step: SSE difference
 	CHECK(pos.y == 332.0f);
 }
 
-TEST_CASE("APPROACH-859: RW 0x853AEE, an approach to a ground target moves to the object; the obstacle ignore RW 0x853AF3 is counted, not applied (S-859)")
+TEST_CASE("APPROACH-859: RW 0x853AEE, an approach to a ground target moves to the object and ignores it as an obstacle (RW 0x853AF3)")
 {
 	ApproachWorld f;
 	Object *knife = f.w.unit("ApproachKnife", 'A', 300.0f, 300.0f);
@@ -150,7 +150,8 @@ TEST_CASE("APPROACH-859: RW 0x853AEE, an approach to a ground target moves to th
 	f.w.frames(2);
 	// the ground layer: AI command 0x48, the move state's goal object is the target
 	CHECK(ai->stateMachine().goalObject() == victim);
-	CHECK(ai->mover().ignoredObstacleID() == PATHFIND_INVALID_ID);
+	// OpenBFME fork: the ignore is applied (docs/BUCKLAND-CAPTURE.md: a capture approach stopped outside its range without it); upstream only counts it (S-859)
+	CHECK(ai->mover().ignoredObstacleID() == victim->getID());
 	CHECK(ability->unported() > unportedBefore); // tolerance: one count per approach call, the number of calls is the AI's idle timing
 	f.w.frames(30);
 	CHECK(SimMath::subf32(victim->getPosition()->x, knife->getPosition()->x) < 300.0f); // tolerance: the walker closes in, the exact step is the locomotor's

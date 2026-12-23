@@ -33,6 +33,10 @@ using namespace apttest;
 
 const char kGameData[] = R"(
 GameData
+ TaintOn = No
+ TaintColor = R:0 G:0 B:0
+ TaintAlpha = 0
+ ElvenWoodColor = R:0 G:0 B:0
  ForceModelsToFollowTimeOfDay = No
  ForceModelsToFollowWeather = No
  UnitDamagedThreshold = 0.5
