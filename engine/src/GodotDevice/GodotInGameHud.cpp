@@ -40,6 +40,8 @@
 #include "GameClient/CursorFile.h"
 #include "GodotDevice/GodotPlacementGhost.h"
 #include "GameClient/HudObjects.h"
+#include "GameClient/ControlBarCommands.h"
+#include "GameLogic/Module/StancesBehavior.h"
 #include "GameClient/InGameHud.h"
 #include "GameClient/OptionPreferences.h"
 #include "GameClient/GameLODManager.h"
@@ -198,6 +200,10 @@ int dikOf(Key key)
 struct HudDevice : public AptNativeHook
 {
 	bool controllerLayout = false;
+	// the stance LT + X ordered last, for a second press within the same logic frame (controller_next_stance)
+	::ObjectID controllerStanceUnit = INVALID_ID;
+	unsigned controllerStanceFrame = 0;
+	int controllerStance = 0;
 	bool nativeHudVisible = true;
 	bool secondaryView = false;
 	bool viewActive = true;
@@ -1339,9 +1345,14 @@ void InGameHudNode::_bind_methods()
 	ClassDB::bind_method(D_METHOD("controller_select_area", "radius", "commit"), &InGameHudNode::controller_select_area);
 	ClassDB::bind_method(D_METHOD("controller_attack_move"), &InGameHudNode::controller_attack_move);
 	ClassDB::bind_method(D_METHOD("controller_select_type"), &InGameHudNode::controller_select_type);
+	ClassDB::bind_method(D_METHOD("controller_stop"), &InGameHudNode::controller_stop);
+	ClassDB::bind_method(D_METHOD("controller_next_stance"), &InGameHudNode::controller_next_stance);
+	ClassDB::bind_method(D_METHOD("controller_team", "action", "group"), &InGameHudNode::controller_team);
+	ClassDB::bind_method(D_METHOD("get_controller_teams"), &InGameHudNode::get_controller_teams);
 	ClassDB::bind_method(D_METHOD("get_controller_primary_button", "selection_assist_radius"), &InGameHudNode::get_controller_primary_button, DEFVAL(0.0f));
 	ClassDB::bind_method(D_METHOD("get_controller_target", "selection_assist_radius"), &InGameHudNode::get_controller_target);
 	ClassDB::bind_method(D_METHOD("controller_deselect"), &InGameHudNode::controller_deselect);
+	ClassDB::bind_method(D_METHOD("controller_cancel_pending"), &InGameHudNode::controller_cancel_pending);
 	ClassDB::bind_method(D_METHOD("deselect_all"), &InGameHudNode::deselect_all);
 	ClassDB::bind_method(D_METHOD("touch_build", "action", "value"), &InGameHudNode::touch_build);
 	ClassDB::bind_method(D_METHOD("controller_placement_aim", "direction"), &InGameHudNode::controller_placement_aim);
@@ -4036,6 +4047,14 @@ static ::Object *controllerPickTarget(HudDevice *d, float selection_assist_radiu
 	return target;
 }
 
+// The order A gives over `target`, 0 when A selects it. The evaluator ends in a plain move even over an object (CommandXlat.cpp, RW 0x81E60B); a mouse has
+// its other button to select with, the controller has only A, so there a plain move over something that can be selected is no order.
+static int controllerOrderOver(HudInput &input, ::Object *target, const Coord3D *at)
+{
+	const int order = input.commandTranslator().evaluateContextCommand(target, at, EvaluateType::EvaluateOnly);
+	return order == MSG_DO_MOVETO && target && HudObjects::canSelect(input.context(), *target, false) ? 0 : order;
+}
+
 Dictionary InGameHudNode::get_controller_target(float selection_assist_radius)
 {
 	waitLogic(d.get());
@@ -4052,7 +4071,7 @@ Dictionary InGameHudNode::get_controller_target(float selection_assist_radius)
 	::Object *target = controllerPickTarget(d.get(), selection_assist_radius, get_viewport_rect().size.y, assisted);
 	if (!target) return result;
 	const bool selectable = HudObjects::canSelect(input.context(), *target, false);
-	const int orderType = !assisted && ui.getSelectCount() > 0 ? input.commandTranslator().evaluateContextCommand(target, target->getPosition(), EvaluateType::EvaluateOnly) : 0;
+	const int orderType = !assisted && ui.getSelectCount() > 0 ? controllerOrderOver(input, target, target->getPosition()) : 0;
 	const bool order = orderType != 0;
 	result["can_attack"] = orderType == MSG_DO_ATTACK_OBJECT;
 	result["id"] = (int64_t)target->getID();
@@ -4117,7 +4136,7 @@ int InGameHudNode::get_controller_primary_button(float selection_assist_radius) 
 	auto &commands = d->hud->input().commandTranslator();
 	// Evaluate the actual target, rather than its cursor: generic Move hints
 	// also appear over friendly objects even though no move can target them.
-	const bool order = at && commands.evaluateContextCommand(target, at, EvaluateType::EvaluateOnly) != 0;
+	const bool order = at && controllerOrderOver(d->hud->input(), target, at) != 0;
 	return order && commands.useAlternateMouse() ? (int)MouseButton::MOUSE_BUTTON_RIGHT : (int)MouseButton::MOUSE_BUTTON_LEFT;
 }
 
@@ -4195,6 +4214,111 @@ bool InGameHudNode::controller_attack_move()
 	return true;
 }
 
+// The controller's LT orders and control groups append the metas the keyboard's CommandMap records produce (Ctrl+1, 1, S ...), so the translators
+// treat both devices alike and only the retail messages reach the logic.
+bool InGameHudNode::controller_stop()
+{
+	waitLogic(d.get());
+	if (!d->ready || !d->hud) return false;
+	const auto context = d->hud->enterContext();
+	auto &input = d->hud->input();
+	input.update();
+	auto &ctx = input.context();
+	if (!ctx.ui.getInputEnabled() || ctx.ui.getSelectCount() == 0) return false;
+	ctx.stream.append(CMSG_META_STOP);
+	input.update();
+	return true;
+}
+
+// Aggressive, Battle, Hold Ground, Aggressive ... from the first selected object that has stances. Answers the stance ordered, "" when none was.
+String InGameHudNode::controller_next_stance()
+{
+	waitLogic(d.get());
+	if (!d->ready || !d->hud) return String();
+	const auto context = d->hud->enterContext();
+	auto &input = d->hud->input();
+	input.update();
+	auto &ctx = input.context();
+	if (!ctx.ui.getInputEnabled()) return String();
+	for (::ObjectID id : ctx.ui.selected())
+	{
+		::Object *o = ctx.logic.findObjectByID(id);
+		StancesBehavior *stances = o && HudObjects::isLocallyControlled(ctx, *o) ? StancesBehavior::of(*o) : nullptr;
+		if (!stances) continue;
+		// a second press before the logic ran the first one's message continues from the stance just ordered
+		const unsigned frame = ctx.logic.getFrame();
+		const bool queued = d->controllerStanceUnit == id && d->controllerStanceFrame == frame;
+		const int now = queued ? d->controllerStance : (int)stances->getStance();
+		const int next = now == STANCE_AGGRESSIVE ? STANCE_BATTLE : now == STANCE_BATTLE ? STANCE_HOLD_GROUND : STANCE_AGGRESSIVE;
+		d->controllerStanceUnit = id;
+		d->controllerStanceFrame = frame;
+		d->controllerStance = next;
+		ctx.stream.append(next == STANCE_AGGRESSIVE ? CMSG_META_STANCE_AGGRESSIVE : next == STANCE_BATTLE ? CMSG_META_STANCE_BATTLE : CMSG_META_STANCE_HOLDGROUND);
+		input.update();
+		return next == STANCE_AGGRESSIVE ? "aggressive" : next == STANCE_BATTLE ? "battle" : "hold_ground";
+	}
+	return String();
+}
+
+// "save": the selection becomes the group (CREATE_TEAMn). "recall": SELECT_TEAMn; the translator centres the camera on the retail double press.
+// Unlike the keys, an empty selection or an empty group does nothing: a thumb slip on the pad must not clear a group or the selection.
+bool InGameHudNode::controller_team(const String &action, int group)
+{
+	const bool save = action == "save";
+	ERR_FAIL_COND_V_MSG(!save && action != "recall", false, "controller_team: unknown action " + action);
+	ERR_FAIL_INDEX_V(group, (int)Player::NUM_HOTKEY_SQUADS, false);
+	waitLogic(d.get());
+	if (!d->ready || !d->hud) return false;
+	const auto context = d->hud->enterContext();
+	auto &input = d->hud->input();
+	input.update();
+	auto &ctx = input.context();
+	Player *player = ctx.localPlayer();
+	if (!player || !ctx.ui.getInputEnabled()) return false;
+	bool any = false;
+	for (::ObjectID id : save ? ctx.ui.selected() : input.selectionTranslator().groupMembers(player, group))
+	{
+		const ::Object *o = ctx.logic.findObjectByID(id);
+		any = any || (o && HudObjects::isLocallyControlled(ctx, *o) && (save || HudObjects::isSelectable(*o)));
+	}
+	if (!any) return false;
+	ctx.stream.append((save ? CMSG_META_CREATE_TEAM0 : CMSG_META_SELECT_TEAM0) + group);
+	input.update();
+	return true;
+}
+
+// The groups with a member that can be selected: { group, ids, selected }; selected: the selection is exactly this group.
+Array InGameHudNode::get_controller_teams()
+{
+	waitLogic(d.get());
+	Array result;
+	if (!d->ready || !d->hud) return result;
+	const auto context = d->hud->enterContext();
+	auto &input = d->hud->input();
+	auto &ctx = input.context();
+	Player *player = ctx.localPlayer();
+	if (!player) return result;
+	for (int group = 0; group < Player::NUM_HOTKEY_SQUADS; ++group)
+	{
+		PackedInt64Array ids;
+		bool selected = true;
+		for (::ObjectID id : input.selectionTranslator().groupMembers(player, group))
+		{
+			const ::Object *o = ctx.logic.findObjectByID(id);
+			if (!o || !HudObjects::isLocallyControlled(ctx, *o) || !HudObjects::isSelectable(*o)) continue;
+			ids.push_back(id);
+			selected = selected && ctx.ui.isSelected(id);
+		}
+		if (ids.is_empty()) continue;
+		Dictionary entry;
+		entry["group"] = group;
+		entry["ids"] = ids;
+		entry["selected"] = selected && (int64_t)ctx.ui.selected().size() == ids.size();
+		result.push_back(entry);
+	}
+	return result;
+}
+
 void InGameHudNode::controller_placement_aim(const Vector2 &direction)
 {
 	waitLogic(d.get());
@@ -4244,6 +4368,18 @@ void InGameHudNode::controller_deselect()
 			for (::ObjectID id : ui.selected()) message.appendObjectID(id);
 		}
 	}
+}
+
+bool InGameHudNode::controller_cancel_pending()
+{
+	waitLogic(d.get());
+	if (!d->ready || !d->hud) return false;
+	const auto context = d->hud->enterContext();
+	InGameUI &ui = d->hud->input().ui();
+	if (!ui.isPlacing() && !ui.getGUICommand()) return false;
+	ui.setGUICommand(nullptr); // the order of the right click's cancel (PlaceEventTranslator, RW 0x83E6A4)
+	ui.placeBuildAvailable(std::string(), INVALID_ID);
+	return true;
 }
 
 void InGameHudNode::deselect_all()
@@ -4379,11 +4515,24 @@ Array InGameHudNode::get_controller_objects(const String &role) const
     if (!d->ready || !d->world || !d->world->hud_game()) return result;
     const auto context = d->hud->enterContext();
     const char *kind = role == "heroes" ? "HERO" : role == "builders" ? "DOZER" : nullptr;
-    if (!kind && role != "units") return result;
+    const bool production = role == "production";
+    if (!kind && !production && role != "units") return result;
+    const CommandStore *commands = d->hud->input().context().commands;
+    // a building that recruits: its command set, as it stands now, has a unit button
+    const auto recruits = [commands](const ::Object &o) {
+        if (!o.isKindOfName("STRUCTURE") || o.isUnderConstruction() || !commands) return false;
+        const CommandSet *set = commands->findCommandSet(o.getCommandSetName());
+        for (int i = 0; set && i < CommandSet::STORAGE; ++i)
+        {
+            const CommandButton *button = set->getCommandButton(i);
+            if (button && button->m_command == GUI_COMMAND_UNIT_BUILD) return true;
+        }
+        return false;
+    };
     for (const ::Object *o = d->world->hud_game()->logic().getFirstObject(); o; o = o->getNextObject())
     {
         if (o->isDestroyed() || !o->getControllingPlayer() || o->getControllingPlayer()->getPlayerIndex() != d->localPlayerIndex ||
-            (kind ? !o->isKindOfName(kind) : o->isKindOfName("STRUCTURE")) || !HudObjects::isSelectable(*o)) continue;
+            (production ? !recruits(*o) : kind ? !o->isKindOfName(kind) : o->isKindOfName("STRUCTURE")) || !HudObjects::isSelectable(*o)) continue;
         Dictionary entry;
         entry["id"] = (int64_t)o->getID();
         entry["name"] = toGodot(o->getTemplate()->getName());

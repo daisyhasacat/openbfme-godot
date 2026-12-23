@@ -61,7 +61,7 @@ func _process(_delta: float) -> void:
 				material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 				material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 				material.cull_mode = BaseMaterial3D.CULL_DISABLED
-				material.albedo_texture = load("res://controller_art/ground_attack_good.tga")
+				material.albedo_texture = preload("res://scripts/controller_art.gd").texture("ground_attack_good")
 				plane.material = material
 				_attack_marker.mesh = plane
 				add_child(_attack_marker)

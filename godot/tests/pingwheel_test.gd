@@ -41,7 +41,7 @@ func _run() -> int:
 		_check(false, "the openbfme extension is loaded")
 		return 1
 	var common := ["--auto", "--faction=FactionMen", "--seed=7"]
-	_game_run(common + ["--pingwheel=wheel,tap,kinds,minimap,space,menus,options"], 7, "the ping wheel in a skirmish")
+	_game_run(common + ["--pingwheel=wheel,tap,kinds,minimap,space,menus,options,pad"], 8, "the ping wheel in a skirmish")
 	var quiet := _hash_run(common, "quiet")
 	var pinged := _hash_run(common, "pings")
 	var same := 0
@@ -113,6 +113,24 @@ func _unit_checks() -> void:
 	_wheel.configure(true, "altg")
 	var R: float = _wheel._radius()
 	var c := Vector2(600, 400)
+
+	# the controller's wheel: the stick points it, the cursor pinned to the reticle does not
+	_check(not _wheel.aim(Vector2.UP), "a closed wheel takes no aim")
+	_check(_wheel.open_pad(c) and _wheel.aim(Vector2.RIGHT) and _wheel.selection() != 0, "the pad opens the wheel and its stick picks a kind")
+	var picked: int = _wheel.selection()
+	_move(c)
+	_check(_wheel.selection() == picked, "the pinned cursor leaves the pad's choice alone")
+	_pinged.clear()
+	_wheel.board = null # the rate limit below counts from a fresh board
+	_wheel.close(true)
+	_wheel.board = _board
+	_check(_pinged.size() == 1 and _pinged[0][0] == picked and _pinged[0][1] == c * 2.0, "the pad's ping goes where the wheel opened: %s" % [_pinged])
+	_wheel.enabled = false
+	_check(not _wheel.open_pad(c), "the option that turns the wheel off holds for the pad")
+	_wheel.enabled = true
+	_wheel.can_open = func() -> bool: return false
+	_check(not _wheel.open_pad(c), "no wheel over a menu")
+	_wheel.can_open = Callable()
 
 	# G alone is the Hold Ground stance: the wheel lets it through
 	_move(c)

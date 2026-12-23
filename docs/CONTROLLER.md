@@ -6,12 +6,12 @@ The first controller used owns input until disconnected. Godot's standard contro
 
 | Control | Menus | Gameplay |
 |---|---|---|
-| D-pad | Directional menu focus | Up: cycle heroes; Down: cycle builders; Left: select your units |
-| Left stick | Directional focus with repeat | Analog camera pan: proportional speed, full diagonal direction |
-| Right stick | Pointer movement | Rotate horizontally; zoom vertically |
+| D-pad | Directional menu focus | Up: cycle heroes; Down: cycle builders; Left: select your units; Right: cycle the buildings that recruit |
+| Left stick | Pointer movement | Analog camera pan: proportional speed, full diagonal direction |
+| Right stick | Directional focus with repeat | Rotate horizontally; zoom vertically |
 | A / Cross | Activate focused button | Select, place, or issue the native contextual order (move, attack, enter, repair) |
 | B / Circle | Back / Escape | Remove the object under the reticle from selection; empty ground clears selection; cancel targeting/placement |
-| LB / RB | Previous / next focus | Zoom out / in |
+| LB / RB | Previous / next focus | Previous / next control group (zoom out / in while placing a building) |
 | X / Square | Main menu: open Skirmish; skirmish setup: Start Game | Centre camera on selection |
 | Y / Triangle | — | Go to the latest minimap alert |
 | Left-stick click / L3 | — | Go to home base |
@@ -19,12 +19,30 @@ The first controller used owns input until disconnected. Godot's standard contro
 | Start / Options | Escape | Pause/options menu |
 | Hold A+B | — | Preview a formation; left stick aims and sets width, release either button to deploy |
 | Hold RT | — | Open command palette |
+| Hold LT | — | Orders and control groups, below; grid snap while placing a building |
+
+### Orders and control groups (hold LT)
+
+| Control | Order |
+|---|---|
+| A / Cross | Attack-move to the reticle, in one press |
+| B / Circle | Stop |
+| X / Square | Next stance: Aggressive, Battle, Hold Ground |
+| Y / Triangle, held | Ping wheel at the reticle: the left stick picks, letting go of Y places, B cancels |
+| D-pad, tapped | Recall group 1 (Up), 2 (Right), 3 (Down) or 4 (Left); a second tap centres the camera on it |
+| D-pad, held 0.4 s | Save the selection to that group |
+
+The groups are the game's own: Ctrl+1 on a keyboard and LT + D-pad Up held make the same group 1, and either device recalls it. LB / RB step through all ten in the order of the number row (1 to 9, then 0), skipping the empty ones; with a single group, a second press centres on it. Unlike the keys, recalling an empty group or saving an empty selection does nothing. A short line under the reticle names the group or stance.
+
+The ping wheel follows its option and stays off in network games, as with its key. LT keeps its placement meaning until it is released: after cancelling a building with LT held, B is still Deselect, not Stop. RT wins when both triggers are held.
 
 Main-menu arrow keys and D-pad use the same reference order: Tutorials → Solo Play → Multiplayer → Options → My Heroes → Quit, wrapping at either end. Up moves through the selected group's items in reference order; Down reverses it. Enter/Space and A activate the selection. Moving the mouse returns to pointer navigation.
 
 While holding RT, Left/Right select commands across the full command row. Up enters the four shortcuts above the left Palantir and climbs through Powers, Heroes, Builders, and Favorites; Down descends and returns to commands. A opens a shortcut or activates the selected entry. B cancels queued production on a command. Y returns to the selected unit's commands. X saves the current selection to Favorites; A on its entry recalls surviving, selectable units you own. Favorites last for the current match.
 
 The palette uses native circular RadialBorder/RadialOver/RadialPush artwork and circular hit areas. Its command images preserve the same opaque RGB backgrounds as native recruitment buttons. All commands appear together in a single row, with smaller circles that shrink to fit the available width beside the Palantir. The bottom command row uses native mapped icons, live availability, costs and queue counts. Native HUD handlers perform activation, production cancellation and spell targeting. Heroes and Builders list your selectable units. Powers lists your assigned spellbook slots and a Buy powers entry. Its purchase list uses the native spell store; B returns, and releasing RT closes the store and applies purchases. Unavailable commands remain visible and use the native availability checks.
+
+Highlighting a building or a targeted ability previews it. The preview ends when the highlight moves to another command or to the shortcuts, and when the selection changes to other objects; releasing RT keeps it, so the building can be placed. While a fortress submenu is open, the fortress construction list is left out of the row and returns with Back.
 
 Held input releases on context changes, focus loss and disconnect. The palette closes when RT is released or gameplay ends. Controller state does not affect saved games.
 
@@ -34,13 +52,16 @@ Double-press **A / Cross** within 300 ms with a friendly unit under the cursor t
 
 `godot/dev/00_controller_config.lua` through `04_controller.lua` adapt the local BFME2Lua repository's `controller.lua`, `lib/keybinds.lua`, and `lib/controller/{config,controls,palantir}.lua`. These modules use `package.preload` because the companion VM has no filesystem module loader. Numeric filename prefixes define reload order. The game loads them at startup; **Ctrl+Shift+F5** or `bfme.console.reload()` reloads them during play.
 
-`controller.action(button, inMatch, palette)` resolves the menu/game/palantir context. `controller.ui.navigate(action,count)` owns command selection, command focus, shortcut focus and submenu selection. Edit `lib.keybinds` for bindings and arc coordinates. Lua config controls radial left-stick deadzone, analog pan speed (`cameraPanSpeed`), pointer speed and stick menu repeat; the host reads it at startup and when RT opens.
+`controller.action(button, context)` looks a button up in its context's table: `menu`, `game`, `orders` (LT held), `ring` (RT held) or `placement` (a building is being placed; it starts with the `game` bindings, and keeps zoom on LB/RB). `team1` to `team9` and `team0` bind a button to a control group. An unknown context is an error. `controller_input.gd`'s `context()` picks the context when a button goes down, and the release keeps that action, whatever has changed since. A press cancelled by a menu, focus loss or the palette takes its release with it. `controller.ui.navigate(action,count)` owns command selection, command focus, shortcut focus and submenu selection. Edit `lib.keybinds` for bindings and arc coordinates. Lua config controls radial left-stick deadzone, analog pan speed (`cameraPanSpeed`), pointer speed and stick menu repeat; the host reads it at startup and when RT opens.
 
 `controller_input.gd` handles devices and axes; `controller_ui.gd` renders the palette and adapts Lua actions to the live HUD. Added native `InGameHud` interfaces:
 
 - `activate_command(slot,in_palantir,cancel=false)`: reevaluates availability and uses the normal command/message handlers.
 - `get_command_icon(name)`: resolves mapped retail artwork as an atlas texture.
-- `get_controller_objects(role)`: lists selectable local heroes, builders or units.
+- `get_controller_objects(role)`: lists selectable local heroes, builders, units, or `production` (finished buildings whose command set has a unit button).
+- `controller_cancel_pending()`: ends a building placement or an ability waiting for its target, at once and without a click.
+- `controller_team(action,group)` and `get_controller_teams()`: save or recall a control group through the keyboard's own messages; list the groups with someone in them.
+- `controller_stop()` and `controller_next_stance()`: the Stop and stance hotkeys' messages.
 - `select_controller_group(ids)`: validates ownership/liveness and synchronizes client and logic selection through the normal message stream.
 - `get_command_buttons()` also exposes `image`, `label`, and `timer`.
 
@@ -54,7 +75,7 @@ Like the reference Palantir controller, focusing an enabled builder construction
 
 Hold comma/period (`<` / `>`, with or without Shift) during gameplay to rotate the camera left/right. The reloadable Lua game and palantir bindings map `Comma`/`Period` to `rotateLeft`/`rotateRight`. Releasing the key, opening a menu/console, or losing focus stops rotation.
 
-Original controller artwork is loaded from the ignored local `godot/controller_art/` folder, copied from BFME2Lua `dev/cursors`. It contains retail-extracted Xbox/PC art and must not be committed. Local exports include it. Selected command circles use the original 30 fps good/evil halo and A glyph; active controller mode replaces the pointer with the original contextual reticle strips. During controller gameplay the pointer stays at the viewport centre, including while targeting from the palette. The left stick pans; the right stick rotates and zooms. Controller camera bounds let the centre reach the map border; leaving controller mode restores normal camera margins. A evaluates the object under the reticle: applicable actions such as attack, garrison, capture and repair take precedence; otherwise it selects that object, or orders movement over ground. Its release always uses the same button as its press.
+The reticles, focus halos, A glyph and attack marker are drawn by `godot/scripts/controller_art.gd` from SVG text, so a clean checkout has them all. A local `godot/controller_art/<name>.tga` takes a name's place when present: that ignored folder holds copies of BFME2Lua `dev/cursors`, which contain retail-extracted Xbox/PC art and must not be committed. Local exports include it. Selected command circles use the 30 fps good/evil halo and A glyph; active controller mode replaces the pointer with the contextual reticles. During controller gameplay the pointer stays at the viewport centre, including while targeting from the palette. The left stick pans; the right stick rotates and zooms. Controller camera bounds let the centre reach the map border; leaving controller mode restores normal camera margins. A evaluates the object under the reticle: applicable actions such as attack, garrison, capture and repair take precedence; otherwise it selects that object, or orders movement over ground. (A mouse order over a selectable object with nothing better to do is a move; A selects it.) Its release always uses the same button as its press.
 
 While a construction preview is active, hold A to anchor it and aim the left stick to rotate the building. Release A to confirm, or press B to cancel. Camera movement stays locked during the hold, then waits 300 ms and for the left stick to return to its deadzone before resuming. The cursor stays on the anchor.
 

@@ -52,6 +52,7 @@ var taps_passed := 0         # G taps handed to the game (tests)
 var blocked_by := ""         # the CommandMap record that keeps the key, "" when the key is the wheel's
 
 var _open := false
+var _pad := false # opened by the controller: aim() points it, the mouse does not
 var _centre := Vector2.ZERO
 var _world := Vector2.ZERO
 var _pointer := Vector2.ZERO
@@ -139,6 +140,8 @@ func _input(event: InputEvent) -> void:
 		return # a tap's G handed back to the game
 	var motion := event as InputEventMouseMotion
 	if motion != null:
+		if _pad:
+			return # the controller pins the cursor to the reticle every frame; its stick points the wheel
 		_pointer = motion.position
 		_pointer_seen = true
 		if _open:
@@ -217,10 +220,28 @@ func open_at(pixel: Vector2) -> bool:
 	return true
 
 
+## the controller (scripts/controller_input.gd, LT + Y): the same wheel under the same option and menu rules, aimed by the stick instead of the pointer
+func open_pad(pixel: Vector2) -> bool:
+	if _open or _pending != null or not enabled or (can_open.is_valid() and not can_open.call()) or not open_at(pixel):
+		return false
+	_pad = true
+	return true
+
+
+## point the pad's wheel: `direction` is the stick, 1 long at the rim; zero is the middle. False when the pad's wheel is not open
+func aim(direction: Vector2) -> bool:
+	if not _open or not _pad:
+		return false
+	_pointer = _centre + direction.limit_length(1.0) * _radius()
+	_canvas.queue_redraw()
+	return true
+
+
 ## close the wheel; `place`: place the selected ping
 func close(place: bool) -> void:
 	if not _open:
 		return
+	_pad = false
 	var kind := selection()
 	_open = false
 	_canvas.queue_redraw()

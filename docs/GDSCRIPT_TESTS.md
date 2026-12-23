@@ -203,7 +203,10 @@ runner is claimed. All paths below are relative to the repository root.
 | `godot/tests/caster_pip_walk.gd` | `godot/scripts/game.gd` | Support/opt-in walk, not an independently scheduled test. |
 | `godot/tests/caster_transport_walk.gd` | `godot/scripts/game.gd` | Support/opt-in walk, not an independently scheduled test. |
 | `godot/tests/caster_vision_test.gd` | `tools/caster/test_caster_godot.py` | Existing argument-aware fixture runner; its prerequisites still apply. |
+| `godot/tests/controller_art_test.gd` | `tools/test_gdscript.py::test_game_script` | Allowlisted: the controller art drawn from SVG text, without the local copies; headless, 20 s timeout. |
 | `godot/tests/controller_main_menu_test.gd` | Manual only; no generic pytest runner | Denied here: needs private RotWK/BFME2 assets and game/frame setup. |
+| `godot/tests/controller_groups_test.gd` | Manual only; no generic pytest runner | Denied here: needs private RotWK/BFME2 assets and game/frame setup. |
+| `godot/tests/controller_palette_test.gd` | Manual only; no generic pytest runner | Denied here: needs private RotWK/BFME2 assets and game/frame setup. |
 | `godot/tests/controller_menu_test.gd` | `tools/test_gdscript.py::test_game_script` | Allowlisted: controller menu mapping against a stub shell; headless, 20 s timeout. |
 | `godot/tests/controller_routing_test.gd` | `tools/test_gdscript.py::test_game_script` | Allowlisted: controller input routing and scaled, letterboxed pointer motion/clicks; headless, 20 s timeout. |
 | `godot/tests/crash_upload_test.gd` | `tools/release/test_crash_upload.py` | Lane CRASHACT-1: crash report filtering, queue, toggle and upload; the runner supplies `--stage`, `--options-file` and a fake loopback crash service. |

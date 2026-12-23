@@ -49,6 +49,8 @@ public:
 	void setDragSelecting(bool on) { m_dragSelecting = on; }
 	void setLeftMouseButton(bool down) { m_leftDown = down; }
 	bool isDragSelecting() const { return m_dragSelecting; }
+	// OpenBFME (controller): the control group as the group keys see it now, a creation that is still queued included; the player must exist
+	const std::vector<ObjectID> &groupMembers(Player *player, int group) { return squadFor(player, group); }
 
 private:
 	bool selectSingleWithoutSound(Object &obj);

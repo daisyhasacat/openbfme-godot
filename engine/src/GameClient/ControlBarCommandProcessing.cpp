@@ -134,6 +134,7 @@ bool ControlBar::pressButton(int slot, bool inPalantir, bool shift)
 			{
 				return false;
 			}
+			m_ctx.ui.setGUICommand(nullptr); // retail makes the button the GUI command (RW 0x94089B), so an ability waiting for its target ends here
 			m_ctx.ui.placeBuildAvailable(tt->getName(), obj->getID(), &b); // RW 0x940AA1, then the button as the GUI command (RW 0x94089B; see InGameUI.h)
 			return true;
 		}
