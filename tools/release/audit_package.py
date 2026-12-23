@@ -729,10 +729,12 @@ PINNED_PROJECT_ICON = {
         "20ff6d4d83996a04ff7abf5fa9b67d5c2d275ca9166d751924713b6b96f081ac",
 }
 GAME_RUNTIME_TEXT = (
+    "benchmarks/men.json",
     "data/adaptive_hud_layout.json",
     "data/wall_hub_markers.lua",
     "dev/wall_balance.cfg",
     "scripts/lua_console.lua",
+    "weather/console_snow.ini",
 )
 
 # the Godot resource types of this project a pack may hold (godot/export_presets.cfg exports scripts as text), each with its format check
