@@ -4,8 +4,11 @@ func _run():
  var fs=ClassDB.instantiate('RetailFileSystem');assert(fs.mount_retail().ok)
  var world=ClassDB.instantiate('GameWorld');root.add_child(world);assert(world.setup(fs).ok)
  assert(world.load_map('map mp fall back 4p',{'slots':[{'player':'Player_1','faction':'FactionMen','human':true}]}).ok)
- var player=world.execute_lua("for id,p in pairs(bfme.players) do if p.name=='Player_1' then p.money=100000; return id end end")
+ var player=world.execute_lua("for id,p in pairs(bfme.players) do if p.name=='Player_1' then p.money=100000; return p.id end end")
  assert(player.ok)
+ # A wall hub must stand within its MaxBuildoutDistance of a command centre.
+ assert(world.create_object('MenFortressCitadel',int(player.output),1800,1400,0)!=-1)
+ world.update_lua();world.advance(.2)
  var source=world.create_object('MenWallHubSmall',int(player.output),1800,1800,0)
  assert(world.build2_wall_span(source,'MenWallHubSmall',1800,1800,2200,1800,0))
  for i in 180:world.advance(.2)

@@ -15,13 +15,13 @@ func _run() -> void:
 	assert(setup.ok, str(setup))
 	var slots := [{"player":"Player_1","faction":"FactionMen","human":true}]
 	assert(world.load_map("map mp fall back 4p",{"slots":slots,"wall_rebalance":false}).ok)
-	var player = world.execute_lua("for id,p in pairs(bfme.players) do if p.name=='Player_1' then return id end end")
+	var player = world.execute_lua("for id,p in pairs(bfme.players) do if p.name=='Player_1' then return p.id end end")
 	assert(player.ok)
 	var native_hub = world.create_object("MenWallHubSmall",int(player.output),1800,1800,0)
 	var native_health: float = world.get_object(native_hub).max_health
 	var loaded = world.load_map("map mp fall back 4p",{"slots":slots,"wall_rebalance":true})
 	assert(loaded.ok, str(loaded))
-	player = world.execute_lua("for id,p in pairs(bfme.players) do if p.name=='Player_1' then return id end end")
+	player = world.execute_lua("for id,p in pairs(bfme.players) do if p.name=='Player_1' then return p.id end end")
 	var hub = world.create_object("MenWallHubSmall",int(player.output),1800,1800,0)
 	assert(is_equal_approx(float(world.get_object(hub).max_health),native_health*30),str(world.get_object(hub)))
 	for template in ["BFME2LuaElvenWallTower","BFME2LuaIsengardWallTower"]:

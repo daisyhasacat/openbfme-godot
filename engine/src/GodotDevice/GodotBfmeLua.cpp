@@ -310,6 +310,9 @@ std::string GameWorld::bfme_construction_status(unsigned id)
 {
 	if (!m_game) return "match ended";
 	auto obj = m_game->logic().findObjectByID(id);
+	// a builder's structure is an inert phantom, effectively dead, until the builder reaches the site (Construction::constructByDozer, RW 0x88D0D8)
+	static const int phantom = ObjectTemplateInfoBuilder::objectStatusIndex("PHANTOM_STRUCTURE");
+	if (obj && !obj->isDestroyed() && obj->testStatus((unsigned)phantom)) return "building";
 	if (!obj || obj->isDestroyed() || obj->isEffectivelyDead()) return "construction cancelled or building destroyed";
 	return obj->isUnderConstruction() ? "building" : "complete";
 }

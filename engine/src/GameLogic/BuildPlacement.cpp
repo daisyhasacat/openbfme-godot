@@ -634,7 +634,7 @@ std::vector<Object *> pendingStructures(GameLogic &logic, const Player *player)
 } // namespace
 
 bool BuildPlacement::isLocationClearOfObjects(GameLogic &logic, const Coord3D &pos, const ThingTemplate &build, float angle, Object *builder, unsigned options, bool ignoreFogged,
-	const std::vector<ObjectID> *ignored)
+	const std::vector<ObjectID> *ignored, const Player *player)
 {
 	// RotWK RW 0x796D37 (tier A = BFME2 0x794879, decomp BuildAssistant.cpp:2634), lane BUILDCLEAR-1. Both editions.
 	const bool b20 = (options & LLF_NO_ENEMY_OBJECT_OVERLAP) != 0, b40 = (options & LLF_NO_EXIT_TEST) != 0, b100 = (options & LLF_CASTLE_MEMBERS) != 0;
@@ -783,7 +783,9 @@ bool BuildPlacement::isLocationClearOfObjects(GameLogic &logic, const Coord3D &p
 	const float inv = SimMath::divf32(1.0f, len);
 	const float stripAngle = NumericState::fstpDword(SimMath::atan2d(SimMath::mulf32(inv, dx), SimMath::mulf32(inv, dy)));
 	const Coord3D centre{ SimMath::mulf32(SimMath::addf32(out.x, pos.x), 0.5f), SimMath::mulf32(SimMath::addf32(out.y, pos.y), 0.5f), pos.z };
-	if (builderPlayer < 0)
+	// OpenBFME, not retail: a scripted construction has no builder, so its strip is tested for the player it builds for (retail always has a builder here)
+	const int stripPlayer = !builder && player ? player->getPlayerIndex() : builderPlayer;
+	if (stripPlayer < 0)
 	{
 		logic.reportError("BuildPlacement: the exit strip test needs the builder's player (retail reads builder->getControllingPlayer() + 0x54) [S-301]");
 		return false;
@@ -791,7 +793,7 @@ bool BuildPlacement::isLocationClearOfObjects(GameLogic &logic, const Coord3D &p
 	// RW 0x79734F .. 0x7973F7: ThePartitionManager within the build's circle (template + 0xB0) * 2 from the site (FROM_CENTER_3D, unsorted), KindOf STRUCTURE
 	// (RW 0x444D39 / 0x445139) and CLEAR for the builder's player (RW 0xC1D63C); a hit whose geometry touches the strip refuses
 	PartitionFilterFn structures([&k](Object &o) { return objectHas(o, k.structure); });
-	PartitionFilterFn visible([&logic, builderPlayer](Object &o) { return clearForPlayer(logic, o, builderPlayer); });
+	PartitionFilterFn visible([&logic, stripPlayer](Object &o) { return clearForPlayer(logic, o, stripPlayer); });
 	const float stripRange = SimMath::mulf32(bounds.circle, 2.0f);
 	for (const PartitionHit &h : logic.partition().iterateObjectsInRange(pos, stripRange, FROM_CENTER_3D, { &structures, &visible }, ITER_FASTEST))
 	{
@@ -829,7 +831,7 @@ LegalBuildCode BuildPlacement::isLocationLegalToBuild(GameLogic &logic, const Co
 	if (options & LLF_NO_OBJECT_OVERLAP)
 	{
 		const unsigned clear = LLF_NO_OBJECT_OVERLAP | (options & (LLF_NO_EXIT_TEST | LLF_CASTLE_MEMBERS | LLF_ENEMY_STRUCTURES_ONLY | LLF_PENDING_STRUCTURES));
-		if (!isLocationClearOfObjects(logic, pos, build, angle, builder, clear, ignoreFogged, ignored))
+		if (!isLocationClearOfObjects(logic, pos, build, angle, builder, clear, ignoreFogged, ignored, player))
 		{
 			return LBC_OBJECTS_IN_THE_WAY;
 		}
@@ -837,7 +839,7 @@ LegalBuildCode BuildPlacement::isLocationLegalToBuild(GameLogic &logic, const Co
 	if (options & LLF_NO_ENEMY_OBJECT_OVERLAP)
 	{
 		const unsigned clear = LLF_NO_ENEMY_OBJECT_OVERLAP | (options & (LLF_NO_EXIT_TEST | LLF_ENEMY_STRUCTURES_ONLY));
-		if (!isLocationClearOfObjects(logic, pos, build, angle, builder, clear, ignoreFogged, ignored))
+		if (!isLocationClearOfObjects(logic, pos, build, angle, builder, clear, ignoreFogged, ignored, player))
 		{
 			return LBC_OBJECTS_IN_THE_WAY;
 		}

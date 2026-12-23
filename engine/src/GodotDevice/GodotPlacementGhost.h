@@ -105,6 +105,7 @@ private:
 	void clearTransient(); // the formation preview, the resource decal and label
 	void parkViews(const std::string &templateName); // lane FOGFX-1: m_views hidden and kept under the template's name
 	static constexpr size_t kMaxParked = 48;         ///< lane FOGFX-1: more parked templates than this and the parked ones are freed
+	size_t m_maxParked = kMaxParked;                 ///< prewarm() raises it by the templates it parks, so preloading never frees its own work
 	std::map<std::string, std::vector<IconView>> m_parked;
 	W3DInstancer *newInstancer(const char *name);
 	void drawIcon(size_t i, PlacementIcons::Icon &icon, IconView &view);
