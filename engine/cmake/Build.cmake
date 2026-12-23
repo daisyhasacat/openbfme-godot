@@ -22,6 +22,7 @@ set(OPENBFME_BUILD_TEST_SOURCES
     tests/test_build_core.cpp
     tests/test_wall_termination.cpp
     tests/test_build_construct.cpp
+    tests/test_gameplay_core_loop_retail.cpp # the player's core loop, chained, for every faction
     tests/test_build_hud.cpp
     tests/test_build_rate.cpp # lane BUILD-2
     tests/test_build_heal.cpp # lane BUILD-2
