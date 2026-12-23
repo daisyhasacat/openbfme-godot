@@ -105,6 +105,13 @@ GHPR_TOP = frozenset({".github", "CONTRIBUTING.md"})
 PUBLIC_TOP = frozenset({".cirdan", ".gitattributes", ".gitignore", ".gitmodules", "AGENTS.md", "CLAUDE.md", "LICENSE",
                         "NOTICE", "README.md", "REVIEW.md", "build.bat", "docs", "engine", "godot", "launcher", "pytest.ini",
                         "run_tests.bat", "services", "tools"} | GHPR_TOP)
+# this fork's own files, accepted by its owner on 2026-12-23: exact paths only, every other rule still reads them
+FORK_TOP = frozenset({"BFME1Issues.md", "build_arm64.bat"})
+FORK_LAN_FILES = ["docs/MODS.md", "godot/scripts/lan_content.gd", "godot/scripts/player_sync.gd"]
+FORK_DEPLOY_FILES = [f"services/online/deploy/{n}" for n in (
+    "README.md", "nginx-admin-locations.conf", "nginx-admin-proxy.conf", "nginx-locations.conf", "nginx-proxy.conf",
+    "openbfme-online-admin.service", "openbfme-online.service", "patches/20261024-file-diagnostics.patch")]
+FORK_EXPORT_SUBST = frozenset({"engine/thirdparty/luajit-18b087cd2cd4/.gitattributes"})  # LuaJIT's own: it stamps .relver in source archives
 PRIVATE_DIRS = frozenset({"workspace", "archive", "reference", "references"})
 URL = re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://\S*|\bwww\.\S+|\bmailto:\S+")
 # characters that could start emphasis, code or a link in Markdown: replaced by plain look-alikes, never escaped with a backslash (the launcher
@@ -1323,7 +1330,7 @@ SELF = ["tools/release/autorelease.py", "tools/release/test_autorelease.py"]
 LAN_TEST_FILES = ["engine/tests/**", "godot/tests/**", "launcher/tests/**"]
 BUILTIN_RULES = [
     # addresses: private LAN and tailnet ranges and names (synthetic addresses in the game's own LAN tests are allowed)
-    {"id": "lan-192.168", "kind": "regex", "pattern": r"(?<![\d.])192\.168\.\d{1,3}\.\d{1,3}(?![\d.])", "allow": LAN_TEST_FILES},
+    {"id": "lan-192.168", "kind": "regex", "pattern": r"(?<![\d.])192\.168\.\d{1,3}\.\d{1,3}(?![\d.])", "allow": LAN_TEST_FILES + FORK_LAN_FILES},
     {"id": "lan-10", "kind": "regex", "pattern": r"(?<![\d.])10\.\d{1,3}\.\d{1,3}\.\d{1,3}(?![\d.])", "allow": LAN_TEST_FILES},
     {"id": "lan-172", "kind": "regex", "pattern": r"(?<![\d.])172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}(?![\d.])", "allow": LAN_TEST_FILES},
     {"id": "cgnat-tailnet-ip", "kind": "regex", "pattern": r"(?<![\d.])100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}(?![\d.])"},
@@ -1333,7 +1340,7 @@ BUILTIN_RULES = [
     # account ids and cloud credentials by shape
     # lane ONLINEMENU-1: the mailer's IAM policy and its deploy steps name their resources with the <ACCOUNT_ID> placeholder only
     # (test_autorelease.test_onlinemenu1_the_mailer_arns_hold_no_account pins that)
-    {"id": "aws-account", "kind": "regex", "allow": ["services/online/mailer/iam-policy.json", "services/online/mailer/README.md"],
+    {"id": "aws-account", "kind": "regex", "allow": ["services/online/mailer/iam-policy.json", "services/online/mailer/README.md", "docs/WINDOWS_FROM_MAC.md"],
      "pattern": r"arn:aws[a-z-]*:|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|aws_secret_access_key|aws_session_token|"
                                                      r"\baccount\W{0,12}\d{4}-?\d{4}-?\d{4}\b"},
     {"id": "cloudflare-account", "kind": "regex", "pattern": r"(?:account|zone)[_ -]?id\W{0,6}[0-9a-f]{32}\b"},
@@ -1351,7 +1358,7 @@ BUILTIN_RULES = [
                 r"[A-Za-z]{2,}\b"},
     # operational files by name: deploy notes, the deploy folder (the sync drops it), logs, agent and orchestration files, CI config.
     # BFME2MODE-0: the root AGENTS.md is the public contributor rules for game editions (owner, 2026-10-29); any other AGENTS.md stays refused
-    {"id": "operational-file", "kind": "regex", "paths": True, "allow": ["AGENTS.md"],
+    {"id": "operational-file", "kind": "regex", "paths": True, "allow": ["AGENTS.md"] + FORK_DEPLOY_FILES,
      "pattern": r"(?:^|/)DEPLOY[^/]*\.md$|^services/online/deploy/|\.log$|(?:^|/)\.codex|(?:^|/)\.lane-|(?:^|/)orchestration/|"
                 r"(?:^|/)briefs/|(?:^|/)AGENTS\.md$|^\.gitea/|"
                 r"^(?:services|tools/net)/(?:.*/)?[^/]*(?<![a-z0-9])(?:backup|monitor|watch|infra|ops)(?![a-z0-9])[^/]*$"},
@@ -2299,7 +2306,7 @@ def audit_tree(git_dir: str | None, tree: str, denylist=None) -> list[str]:
     rules = BUILTIN + list(denylist or [])
     allowed = load_allowlist()
     for line in git(git_dir, "ls-tree", "-z", tree).split("\0"):
-        if line and line.split("\t", 1)[1] not in PUBLIC_TOP:
+        if line and line.split("\t", 1)[1] not in PUBLIC_TOP | FORK_TOP:
             problems.append(f"not a public top-level entry: {line.split(chr(9), 1)[1]}")
     entries = []  # (mode, type, oid, path)
     for line in git(git_dir, "ls-tree", "-r", "-z", "--full-tree", tree).split("\0"):
@@ -2382,7 +2389,7 @@ def audit_tree(git_dir: str | None, tree: str, denylist=None) -> list[str]:
     # PUBLISH-2 r3 (review hardening): GitHub's source archives expand `$Format:...$` in files an export-subst attribute names, so what they
     # publish would not be the audited blob: the attribute is refused (the public tree uses none)
     for mode, kind, oid, path in entries:
-        if kind == "blob" and path.split("/")[-1] == ".gitattributes":
+        if kind == "blob" and path.split("/")[-1] == ".gitattributes" and path not in FORK_EXPORT_SUBST:
             text = subprocess.run(["git"] + (["-C", git_dir] if git_dir else []) + ["cat-file", "blob", oid], capture_output=True,
                                   check=True).stdout.decode("utf-8", "replace")
             if re.search(r"(?i)(?<![\w-])export-subst\b", text):
