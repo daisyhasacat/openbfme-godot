@@ -931,7 +931,14 @@ export class Lobby {
     if (!Array.isArray(games)) throw new Error('lobby: persisted games must be an array');
     for (const raw of games) {
       const g = withoutGameIp(repairStoredText(raw));
-      if (!g || typeof g.id !== 'string' || !/^[0-9a-f]{16}$/.test(g.id) || !Array.isArray(g.slots) || g.slots.length !== MAX_SLOTS) {
+      const setup = g?.setup;
+      const rawCap = setup?.mapStartCount;
+      const validSetup = typeof setup === 'object' && setup !== null && !Array.isArray(setup);
+      const validCap = rawCap === undefined || (Number.isInteger(rawCap) && rawCap > MAX_SLOTS && rawCap <= WIDE_SLOTS);
+      const capacity = validCap ? (rawCap ?? MAX_SLOTS) : MAX_SLOTS;
+      if (!g || typeof g.id !== 'string' || !/^[0-9a-f]{16}$/.test(g.id) || !validSetup || !validCap ||
+          !Array.isArray(g.slots) || g.slots.length !== placesOf(capacity) ||
+          g.slots.slice(capacity).some((s) => s?.state !== 'closed')) {
         throw new Error('lobby: stored game is malformed');
       }
       if (this.games.has(g.id)) throw new Error(`lobby: duplicate stored game ${g.id}`);
@@ -952,9 +959,13 @@ export class Lobby {
       if (g.phaseVotes !== undefined) {
         const { phase, votes } = g.phaseVotes ?? {};
         if (!Number.isInteger(phase) || phase !== (g.phases?.length ?? 0) + 1 || !votes || typeof votes !== 'object' || Array.isArray(votes) ||
-            Object.entries(votes).some(([seat, choice]) => !/^[0-7]$/.test(seat) || !Array.isArray(choice) ||
-              !choice.length || choice.length > MAX_SLOTS || !choice.includes(Number(seat)) ||
-              choice.some((i) => !Number.isInteger(i) || i < 0 || i >= MAX_SLOTS) || new Set(choice).size !== choice.length)) {
+            Object.entries(votes).some(([seat, choice]) => {
+              if (!/^(?:0|[1-9][0-9]*)$/.test(seat)) return true;
+              const seatIndex = Number(seat);
+              return seatIndex >= capacity || !Array.isArray(choice) ||
+                !choice.length || choice.length > capacity || !choice.includes(seatIndex) ||
+                choice.some((i) => !Number.isInteger(i) || i < 0 || i >= capacity) || new Set(choice).size !== choice.length;
+            })) {
           throw new Error(`lobby: stored game ${g.id} has invalid phase votes`);
         }
       }
@@ -1487,6 +1498,7 @@ export class Lobby {
       password: !!g.password,
       mode: g.mode ?? 'normal',
       cheatMode: !!g.setup.cheatMode, // CHEAT-1: tagged in the server browser before anyone joins
+      ...(g.setup.scaleCommandPoints ? { scaleCommandPoints: true } : {}),
       // WOTR-9: a War of the Ring game says so in the list, with its scenario and whether it resumes a saved war (absent on a skirmish: its old shape)
       ...(g.setup.gameMode === 1 ? { gameMode: 1, scenario: g.setup.scenario, resume: !!g.setup.resumeSave } : {}),
       // lane JOINVER-1: the host's build and the game's profile id, so a client greys out a game it cannot join before the player clicks it
@@ -1530,17 +1542,35 @@ export class Lobby {
       relay: this.config.relays[0]?.address ?? null,
     };
   }
+  forgetGame(id, g = this.games.get(id)) {
+    if (g) {
+      for (const ph of g.phases ?? []) {
+        if (this.phaseWar.get(ph.game) === id) this.phaseWar.delete(ph.game);
+      }
+    }
+    this.games.delete(id);
+  }
   sweep() {
     const now = this.env.now();
+    const removed = [];
     for (const [id, g] of this.games) {
       const keep = g.state === 'started' ? this.config.startedGameKeepMs : this.config.openGameIdleMs;
       if (now - g.touched > keep) {
         if (g.finished && !this.history.has(id)) continue; // retain legacy/unarchived records until durable migration succeeds
         if (typeof this.env.store.reportTransaction === 'function' && g.reportEndedAt == null) continue;
-        this.games.delete(id);
-        this.env.store.deleteGame?.(id);
+        this.forgetGame(id, g);
+        try {
+          Promise.resolve(this.env.store.deleteGame?.(id)).catch(() => {});
+        } catch {}
         this.wake(id);
+        this.social.cancelGameInvites(id);
+        removed.push(g);
       }
+    }
+    for (const g of removed) {
+      try {
+        Promise.resolve(this.social.roomChanged(g)).catch(() => {});
+      } catch {}
     }
   }
   async prepareReportExpiries({ cleanup = true } = {}) {
@@ -1679,6 +1709,8 @@ export class Lobby {
       peaceTimeMinutes: intIn(setup.peaceTimeMinutes ?? 0, 0, 20, 'setup.peaceTimeMinutes'),
       // CHEAT-1: the host's open Cheat Mode (every player sees it in the list before joining; the START names the host's slot as the cheat seat)
       cheatMode: setup.cheatMode ?? false,
+      // OpenBFME rule: optional Command Point Scaling (absent/false: Cap only)
+      scaleCommandPoints: setup.scaleCommandPoints ?? false,
       // lane ONLINE-3: how far behind the players the spectators watch (seconds of game time; the relay holds the log back that far)
       spectatorDelay: intIn(setup.spectatorDelay ?? 120, 0, 600, 'setup.spectatorDelay'),
       rules: setup.rules ?? null,
@@ -1698,6 +1730,8 @@ export class Lobby {
     if (typeof out.fortressConstruction !== 'boolean') throw bad('bad_field', 'setup.fortressConstruction must be boolean');
     if (![0, 5, 10, 15, 20].includes(out.peaceTimeMinutes)) throw bad('bad_field', 'peaceTimeMinutes must be Off, 5, 10, 15 or 20');
     if (typeof out.cheatMode !== 'boolean') throw bad('bad_field', 'setup.cheatMode must be true or false');
+    if (typeof out.scaleCommandPoints !== 'boolean') throw bad('bad_field', 'setup.scaleCommandPoints must be true or false');
+    if (out.scaleCommandPoints && out.gameMode === 1) throw bad('bad_field', 'setup.scaleCommandPoints is Open Play only (not War of the Ring)');
     if (out.rules !== null) {
       if (!Array.isArray(out.rules) || out.rules.length !== 10) throw bad('bad_field', 'setup.rules must be null or 10 integers');
       out.rules.forEach((r, i) => intIn(r, -2147483648, 2147483647, `setup.rules[${i}]`));
@@ -1917,7 +1951,7 @@ export class Lobby {
       this.event(candidate, 'the host closed the game');
       await this.save(candidate, { wake: false });
       restoreGame(g, candidate);
-      this.games.delete(id);
+      this.forgetGame(id, g);
       try {
         await this.env.store.deleteGame?.(id);
       } catch {}
@@ -2008,6 +2042,7 @@ export class Lobby {
     // WOTR-9: back to a skirmish (gameMode 0) or to a new war (resumeSave "") drops the stored war fields that no longer apply
     const kept = { ...g.setup };
     if (body.gameMode === 0) Object.assign(kept, { scenario: undefined, resumeSave: undefined, resumeHash: undefined });
+    if (body.gameMode === 1) kept.scaleCommandPoints = false;
     if (body.resumeSave === '') kept.resumeHash = undefined;
     const setup = this.checkSetup({ ...kept, ...body }, false);
     if (g.roomCode && setup.cheatMode) throw bad('bad_field', 'a room with a room_code has no Cheat Mode'); // CHEAT-1
@@ -2167,6 +2202,7 @@ export class Lobby {
       // CHEAT-1: the cheat seat is the host's slot (only when the host turned Cheat Mode on: a game without it has no field, as before CHEAT-1). The START is
       // the lobby's game record (starts/<id>.json): stats and any ranking read the field and leave the game out
       ...(candidate.setup.cheatMode ? { cheatMode: candidate.hostSlot } : {}),
+      ...(candidate.setup.scaleCommandPoints ? { scaleCommandPoints: true } : {}),
       slots: candidate.slots.slice(0, last).map((s) => (s.state === 'player' || AI_STATES.has(s.state)
         ? { state: s.state, name: s.name, faction: s.faction, color: s.color, startPos: s.startPos, team: s.team, handicap: s.handicap ?? 0, ...(s.state === 'player' && s.cah ? { cah: s.cah } : {}) }
         : { state: s.state })),
@@ -2282,9 +2318,9 @@ export class Lobby {
   mine(account) {
     account = this.checkAccount(account);
     const started = [...this.games.values()]
-      .filter((g) => (g.routing ?? '') === account.routing && !this.deniedFromGame(g, account) && g.state === 'started' && !g.finished && this.slotOf(g, account) >= 0);
+      .filter((g) => (g.routing ?? '') === account.routing && !this.deniedFromGame(g, account) && g.state === 'started' && this.slotOf(g, account) >= 0);
     const games = started
-      .filter((g) => !g.left?.[this.slotOf(g, account)])
+      .filter((g) => !g.finished && !g.left?.[this.slotOf(g, account)])
       .map((g) => ({ ...this.publicGame(g), slot: this.slotOf(g, account), rejoin: `/v1/games/${g.id}/rejoin` }));
     const left = started
       .filter((g) => g.left?.[this.slotOf(g, account)])
@@ -2877,7 +2913,7 @@ export class Lobby {
   async adminKickGame(id, slotIndex, reason, expectedSeq, expectedAccount, expectedInstall) {
     const g = this.game(id);
     this.assertModerationSequence(g, expectedSeq);
-    const slot = intIn(slotIndex, 0, MAX_SLOTS - 1, 'slot');
+    const slot = intIn(slotIndex, 0, g.slots.length - 1, 'slot');
     const why = modReason(reason);
     const target = g.slots[slot];
     if (target.account !== expectedAccount || (target.install ?? null) !== expectedInstall) {
@@ -2892,9 +2928,14 @@ export class Lobby {
       await this.finishReportRoster(id, candidate);
       restoreGame(g, candidate);
       this.event(g, 'the room was closed');
-      await this.save(g);
-      this.games.delete(id);
-      await this.env.store.deleteGame?.(id);
+      await this.save(g, { wake: false });
+      this.forgetGame(id, g);
+      try {
+        await this.env.store.deleteGame?.(id);
+      } catch {}
+      this.wake(id);
+      this.social.cancelGameInvites(id);
+      await this.social.roomChanged(g);
       return { v: VERSION, id, closed: true, effect };
     }
     if (target.state !== 'player') throw bad('bad_field', 'kick a player slot');
@@ -2933,9 +2974,14 @@ export class Lobby {
     await this.finishReportRoster(id, candidate);
     restoreGame(g, candidate);
     this.event(g, 'the room was closed');
-    await this.save(g);
-    this.games.delete(id);
-    await this.env.store.deleteGame?.(id);
+    await this.save(g, { wake: false });
+    this.forgetGame(id, g);
+    try {
+      await this.env.store.deleteGame?.(id);
+    } catch {}
+    this.wake(id);
+    this.social.cancelGameInvites(id);
+    await this.social.roomChanged(g);
     return { v: VERSION, id, closed: true };
   }
 
@@ -3418,7 +3464,7 @@ export async function route(lobby, req) {
           exactFields(input, ['v', 'command_id', 'expected_seq', 'slot', 'expected_account', 'expected_install', 'reason'], 'kick');
           if (!validCommandId(input.command_id)) throw bad('bad_field', 'command_id must be 8 to 64 URL-safe characters');
           if (!Number.isSafeInteger(input.expected_seq) || input.expected_seq < 0) throw bad('bad_field', 'expected_seq must be a non-negative safe integer');
-          intIn(input.slot, 0, MAX_SLOTS - 1, 'slot');
+          intIn(input.slot, 0, WIDE_SLOTS - 1, 'slot');
           str(input.expected_account, 128, 'expected_account');
           if (input.expected_install !== null && !validInstall(input.expected_install)) {
             throw bad('bad_field', 'expected_install must be null or 32 lowercase hex digits');

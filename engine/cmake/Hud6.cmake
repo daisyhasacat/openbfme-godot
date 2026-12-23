@@ -10,10 +10,6 @@ set(OPENBFME_HUD6_CLIENT_SOURCES
     src/GameClient/WallUpgradePreview.cpp
     src/GameClient/InGameHudHud6.cpp
 )
-set(OPENBFME_HUD6_TESTS
-    tests/test_wall_upgrade_preview.cpp
-    tests/test_hud6.cpp
-)
 # the device layer (GDExtension)
 set(OPENBFME_HUD6_GODOT_SOURCES
     src/GodotDevice/GodotHud6Draw.cpp

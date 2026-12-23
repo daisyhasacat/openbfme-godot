@@ -1886,6 +1886,7 @@ TEST_CASE("rules1 retail lobby: the Rules tab shows RotWK's rows (Initial Resour
 	GameWindow *cash = fx.screen->ruleWindow(RULE_INITIAL_RESOURCES);
 	GameWindow *cp = fx.screen->ruleWindow(RULE_COMMAND_POINT_FACTOR);
 	GameWindow *legendary = fx.screen->legendaryHeroesWindow();
+	GameWindow *scaleCp = fx.screen->scaleCommandPointsWindow();
 	CHECK(cash == fx.screen->ruleComboWindow(0));
 	CHECK(cp == fx.screen->ruleComboWindow(1));
 	CHECK(legendary == fx.screen->ruleComboWindow(2));
@@ -1902,7 +1903,8 @@ TEST_CASE("rules1 retail lobby: the Rules tab shows RotWK's rows (Initial Resour
 	GadgetComboBoxSetSelectedPos(peace, 2, false);
 	CHECK(fx.screen->setup()->info().peaceTimeMinutes == 10);
 	CHECK(fx.screen->setup()->info().fortressConstruction);
-	CHECK(fx.screen->ruleComboWindow(5)->winIsHidden());
+	CHECK(scaleCp == fx.screen->ruleComboWindow(5));
+	CHECK_FALSE(scaleCp->winIsHidden());
 	// Opening/refreshing Rules sets combo selections synchronously. Those
 	// notifications must not recursively refresh the fortress row or edit rules.
 	for (int refresh = 0; refresh < 3; ++refresh)
@@ -1916,9 +1918,11 @@ TEST_CASE("rules1 retail lobby: the Rules tab shows RotWK's rows (Initial Resour
 	CHECK(GadgetComboBoxGetLength(cash) == 12); // includes the fork's infinite-resources choice
 	CHECK(GadgetComboBoxGetLength(cp) == 7);
 	CHECK(GadgetComboBoxGetLength(legendary) == 4);
+	CHECK(GadgetComboBoxGetLength(scaleCp) == 2);
 	CHECK(selectedValue(cash) == 1000);
 	CHECK(selectedValue(cp) == 100);
 	CHECK(selectedValue(legendary) == 1);
+	CHECK(selectedValue(scaleCp) == CommandPointScalingRule::kCapOnly);
 	CHECK(cash->winGetEnabled()); // the skirmish player is the host
 	// the check rows: AllowCustomHeroes, AllowRingHeroes (both on); ClanGame is state 3 outside online play: its row stays hidden
 	CHECK(fx.screen->ruleWindow(RULE_ALLOW_CUSTOM_HEROES) == fx.screen->ruleCheckWindow(0));
@@ -1938,6 +1942,9 @@ TEST_CASE("rules1 retail lobby: the Rules tab shows RotWK's rows (Initial Resour
 	const std::string *t2 = fx.wm->aptText("APT:RuleComboBox_2");
 	REQUIRE(t2);
 	CHECK(t2->find("Legendary Heroes") != std::string::npos);
+	const std::string *t3 = fx.wm->aptText("APT:RuleComboBox_3");
+	REQUIRE(t3);
+	CHECK(t3->find("Command Point Scaling") != std::string::npos);
 	const std::string *c0 = fx.wm->aptText("APT:RuleCheckBox_0");
 	REQUIRE(c0);
 	CHECK(*c0 == "Allow Custom Heroes");
@@ -1956,6 +1963,10 @@ TEST_CASE("rules1 retail lobby: the Rules tab shows RotWK's rows (Initial Resour
 	CHECK_FALSE(fx.screen->slotGadget(0, "Hero")->winGetEnabled()); // RW 0x842A85
 	GadgetComboBoxSetSelectedPos(legendary, 3, false);
 	CHECK(fx.screen->setup()->info().legendaryHeroes == 4);
+	GadgetComboBoxSetSelectedPos(scaleCp, 1, false);
+	CHECK(fx.screen->setup()->info().scaleCommandPoints);
+	GadgetComboBoxSetSelectedPos(scaleCp, 0, false);
+	CHECK_FALSE(fx.screen->setup()->info().scaleCommandPoints);
 	// lane CHEAT-1: the host's Cheat Mode box puts the cheat seat on the host's slot
 	GadgetCheckBoxToggle(fx.screen->cheatModeWindow());
 	CHECK(fx.screen->setup()->info().cheatMode == 0);

@@ -71,6 +71,7 @@
 #include "GameLogic/ObjectTypes.h"
 
 #include <array>
+#include <atomic>
 #include <cfloat>
 #include <functional>
 #include <map>
@@ -88,6 +89,7 @@ class BehaviorModule;
 class TunnelTracker;
 class Drawable;
 class ModuleFactory;
+class CommandStore;
 class ThingFactory;
 class ThingTemplate;
 class UpdateModule;
@@ -424,6 +426,10 @@ struct GameLogicSettings
 	// PORT-114 (fork issue 298): GameData's global WeaponBonus set (row RW 0xC004D0, parser RW 0x6CB559, GlobalData + 0xAD0).
 	std::shared_ptr<WeaponBonusSet> globalWeaponBonusSet;
 	bool weaponBonusLoaded = false;
+	// GameData AttributeModifierArmorMaxBonus (row RW 0xC00490 / BFME2 0xBE9430, parsePercentToReal RW 0x42EEFA / BFME2 0x42F1BA, GlobalData + 0xAE8):
+	// upper cap on summed ARMOR attribute modifiers in AdjustDamage (RW 0x5D8AE9). The GlobalData constructor sets 1.0f (RW 0x643054 .. 0x643079 /
+	// BFME2 0x6369C3 .. 0x6369E8); both BFME2 1.06 and RotWK 2.01 gamedata.ini set 75% (0.75f). Hashed in crc() whenever != 0.75f.
+	float attributeModifierArmorMaxBonus = 1.0f;
 	unsigned initialCredits[5] = { 0, 0, 0, 0, 0 };  ///< MultiplayerSettings InitialCreditsVeryLow .. VeryHigh: the lobby's money choices
 	// lane CHAT-1: MultiplayerSettings MaxBeaconsPerPlayer (+ 0x18): a player's beacons at most (retail multiplayer.ini: 3). INFERENCE: the default is ZH's
 	// MultiplayerSettings constructor value (RotWK's constructor was not read). Not hashed (crc below): data every peer of a game reads alike (the profile)
@@ -481,6 +487,9 @@ public:
 	ThingFactory &things() const { return m_things; }
 	ModuleFactory &modules() const { return m_modules; }
 	PlayerList &players() const { return m_players; }
+	// the command store of this game's world: the live one (TheCommandStore) when it was made for this logic's ThingFactory, else null. With several
+	// worlds the live store can be another game's (a LiveGame torn down while a newer world is selected); its control bar overrides aren't this game's
+	CommandStore *commandStore() const;
 	GameLogicRandom &random() { return m_random; }
 	GameLogicSettings &settings() { return m_settings; }
 	// lane BUILD-1: the castle base layouts (.bse files of Bases.big), loaded on first use by the CastleBehavior that unpacks one
@@ -559,6 +568,20 @@ public:
 	void setTerrain(const TerrainLogic *terrain) { m_terrain = terrain; }
 	bool hasTerrain() const { return m_terrain != nullptr; }
 	const TerrainLogic *terrain() const { return m_terrain; }
+	// MAP_SWITCH_BORDER: TheTerrainLogic's active boundary (W3DTerrainLogic + 0x3C; 0 from the constructor, RW 0x6847F9, and from every map load, RW
+	// 0x4629AA). It lives here because the port's TerrainLogic is the immutable map view (as the trees, TheTerrainLogic + 0x578). Atomic: the client
+	// (TacticalCamera, the placement's snap view) reads it while the logic worker runs (GameLogic/Map/ActiveBoundary.cpp)
+	int activeBoundary() const { return m_activeBoundary.load(std::memory_order_relaxed); }
+	// TerrainLogic vslot 0x20 (RW 0x462637, W3DTerrainLogic::getExtent): lo (0, 0), hi the active boundary's cells * 10.0f; false without a terrain or
+	// without boundaries (retail: hi (0, 0))
+	bool getActiveExtent(float &hiX, float &hiY) const;
+	// RW 0x680E15 TerrainLogic::setActiveBoundary: true when the boundary changed (an index out of range, the active one or a boundary of zero width or
+	// height changes nothing); then ThePartitionManager's region, TheShroudManager's grid, TheTerrainResourceManager's grid and every object follow it
+	bool setActiveBoundary(int boundary);
+	// GameData PartitionCellSize (GlobalData + 0xD4): the cell size setActiveBoundary gives TheTerrainResourceManager's new grid (RW 0x680E9B); 0 (a
+	// logic no game configured) leaves that grid alone
+	void setPartitionCellSize(float size) { m_partitionCellSize = size; }
+	float partitionCellSize() const { return m_partitionCellSize; }
 	// lane PROD-1: what production asks the produced objects' AI to do (GameLogic/AI/AICommandSink.h)
 	AICommandSink &aiCommands() { return m_aiCommands; }
 	// lane PROD-1: the producer of the NEXT object newObject makes (consumed by its constructor, so the creation modules already see it: HordeContain
@@ -989,8 +1012,7 @@ public:
 	// objects created without the OnCreated dispatch (no ObjectCreatedProc installed): counted and reported (S-147)
 	unsigned long long creationsWithoutDispatch() const { return m_creationsWithoutDispatch; }
 
-	// lane SDK-2: listeners run at the very end of each logic frame (the end of phase 6, after the players' per-frame work), in the order added;
-	// an OpenBFME seam (no retail counterpart: the mod scripts' frame events, GameLogic/Sdk/SdkScriptHost.h). None by default.
+	// OpenBFME seam: listeners run at the very end of each logic frame (the end of phase 6, after the players' per-frame work), in the order added. None by default.
 	typedef std::function<void(UnsignedInt frame)> EndOfFrameHook;
 	int addEndOfFrameHook(EndOfFrameHook hook)
 	{
@@ -1170,7 +1192,8 @@ private:
 	MissionObjectiveTracker m_missionObjectives; // lane CAMPUI-1
 	std::unique_ptr<VictoryConditions> m_victory;
 	LivingWorldBattleTags m_livingWorldTags;
-	void xferLivingWorldTags(Xfer &x); // WOTR2 milestone 7 (GameLogicSnapshot.cpp)
+	void xferLivingWorldTags(Xfer &x);
+	void xferControlBarOverrides(Xfer &x); // version 7 of xferCore // WOTR2 milestone 7 (GameLogicSnapshot.cpp)
 	std::unique_ptr<BuildAssistantSell> m_sell; // lane FACT-A
 	std::unique_ptr<SkirmishAIManager> m_skirmishAI;
 	std::unique_ptr<ExperienceWorld> m_experience; // lane XP-1
@@ -1237,7 +1260,7 @@ private:
 		int token;
 		EndOfFrameHook hook;
 	};
-	std::vector<EndOfFrameEntry> m_endOfFrameHooks; // lane SDK-2
+	std::vector<EndOfFrameEntry> m_endOfFrameHooks;
 	std::unique_ptr<GameState> m_gameState; // lane SAVE-4a (it owns the core blocks' adapters)
 	void registerSnapshotBlocks();
 	void registerObjectSnapshotBlocks(); // lane SAVE-4b
@@ -1328,6 +1351,8 @@ private:
 	std::vector<std::pair<const ThingTemplate *, const CrushTemplateInfo *>> m_crushById;
 	std::vector<std::string> m_errors;
 	const TerrainLogic *m_terrain = nullptr;
+	std::atomic<int> m_activeBoundary{ 0 }; ///< MAP_SWITCH_BORDER: TheTerrainLogic + 0x3C
+	float m_partitionCellSize = 0.0f;       ///< GlobalData + 0xD4 (setActiveBoundary's resource grid)
 	AICommandSink m_aiCommands;
 	ObjectID m_pendingProducer = INVALID_ID;
 	ProductionSettings m_productionSettings;

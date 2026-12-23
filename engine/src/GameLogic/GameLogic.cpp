@@ -14,6 +14,7 @@
 #include "Common/PlayerList.h"
 #include "Common/GameState.h" // lane SAVE-4a
 #include "Common/Snapshot.h"
+#include "GameClient/ControlBarCommands.h"
 #include "GameLogic/AI/AIWorld.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/HeroModules.h"
@@ -234,6 +235,11 @@ void GameLogic::friend_containLeaveWorld(Object &obj)
 GameLogic::~GameLogic()
 {
 	reset();
+}
+
+CommandStore *GameLogic::commandStore() const
+{
+	return TheCommandStore && TheCommandStore->thingFactory() == &m_things ? TheCommandStore : nullptr;
 }
 
 void GameLogic::invalidateTemplateInfo()
@@ -760,7 +766,7 @@ void GameLogic::update(int phase)
 			}
 			p->getScoreKeeper().recordPerFrameStats(*this, *p, m_frame);
 		}
-		// lane SDK-2: the OpenBFME end-of-frame listeners (mod scripts); a copy, as a listener may remove itself
+		// OpenBFME end-of-frame listeners (e.g. BattleResultCapture); a copy, as a listener may remove itself
 		if (!m_endOfFrameHooks.empty())
 		{
 			const std::vector<EndOfFrameEntry> hooks = m_endOfFrameHooks;
@@ -1157,6 +1163,10 @@ void GameLogic::reset()
 	m_frame = 0;
 	m_gameDifficulty = 1; // lane CAMP-1H: GameLogic::reset RW 0x62D3EB (+ 0xA4 = 1)
 	m_buildableOverrides.clear(); // lane BFME2CAMP1 (review): a new game starts without the script's overrides (ZH GameLogic::reset clears its map; donor)
+	if (CommandStore *commands = commandStore())
+	{
+		commands->clearControlBarOverrides(); // GameLogic::reset RW 0x62D258: the control bar overrides (GameLogic + 0x24) of the scripts
+	}
 	m_campaignCarryover.reset();  // lane BFME2CAMP1: the mission's start sets it again
 	m_showBehindBuildingMarkers = true; // lane OCCLUDE-1: GameLogic::reset RW 0x62D3D6 (+ 0x99 = 1)
 	m_showDrawableIconUI = true;        // LOCAL-94: GameLogic::reset RW 0x62D3DD (+ 0x9A = 1)
@@ -1184,6 +1194,7 @@ void GameLogic::reset()
 	m_invisibility->reset();
 	m_dot->reset(); // lane DECOMP-1
 	m_trees->reset(); // lane SPELL-3
+	m_activeBoundary.store(0, std::memory_order_relaxed); // MAP_SWITCH_BORDER: a map load makes boundary 0 active (RW 0x4629AA); its grids are the new map's
 	m_threatFinders->reset(); // PORT 17: the map's named threat areas go with their objects
 	m_taint->reset(); // lane TAINTAREA-1: GameLogic::reset RW 0x62D2FF -> RW 0xAD4BB0 (the grid shrinks to one cell; its cell size stays)
 	m_scriptEngine->reset(); // lane SCRIPT-1
@@ -1332,6 +1343,8 @@ std::uint32_t GameLogic::hashState(std::vector<StateHashSection> *sections, std:
 	std::vector<PendingSection> pending;
 	pending.reserve(32);
 	auto section = [&](const std::string &name, std::function<void(StateHasher &)> feed) { pending.push_back(PendingSection{ name, std::move(feed) }); };
+	// read on this thread: the sections run on the logic job pool, whose workers have no world context (TheCommandStore is null there)
+	const CommandStore *const commands = commandStore();
 	section("frame, object ids, RNG", [&](StateHasher &x) {
 		x.addU32(m_frame);
 		if (luaAuthorityPlayer() >= 0) { x.addU32(0x4c554141u); x.addI32(luaAuthorityPlayer()); x.addU64(m_luaActions->lastRequest); }
@@ -1428,6 +1441,18 @@ std::uint32_t GameLogic::hashState(std::vector<StateHashSection> *sections, std:
 			{
 				x.addString(e.first);
 				x.addI32(e.second);
+			}
+		}
+		// the scripts' control bar overrides (RW GameLogic + 0x24, kept in the world's CommandStore), only when there are any (a game without keeps its hash)
+		if (commands && !commands->controlBarOverrides().empty())
+		{
+			x.addU32(0xCB0E7Du);
+			x.addU32((std::uint32_t)commands->controlBarOverrides().size());
+			for (const auto &e : commands->controlBarOverrides())
+			{
+				x.addI32(e.first.first);
+				x.addString(e.first.second);
+				x.addString(e.second ? e.second->m_name : std::string());
 			}
 		}
 		// lane BFME2CAMP1: the campaign's carry-over, only in a campaign game that has it
@@ -1533,6 +1558,11 @@ std::uint32_t GameLogic::hashState(std::vector<StateHashSection> *sections, std:
 	{
 		// lane SPELL-3: only once a tree toppled or was harvested, or (RAI-POW-3) a tree killer marked a cluster: a game without keeps its hash
 		section("terrain trees", [&](StateHasher &x) { m_trees->crc(x); });
+	}
+	if (activeBoundary() != 0)
+	{
+		// MAP_SWITCH_BORDER: TheTerrainLogic + 0x3C (saved by retail's TerrainLogic::xfer, RW 0x683FDF); only once a script switched it (a game without keeps its hash)
+		section("active boundary", [&](StateHasher &x) { x.addU32((std::uint32_t)activeBoundary()); });
 	}
 	if (m_taint->anyNonDefault())
 	{

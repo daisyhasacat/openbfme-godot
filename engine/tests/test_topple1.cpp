@@ -410,7 +410,7 @@ void resumeAfterToppleDirection(bool withMapScripts)
 			XferSave block;
 			w.logic->scriptEngine().xfer(block);
 			REQUIRE(!block.data().empty());
-			CHECK(block.data().front() == 11); // fork save version 11 carries the topple list (upstream's version 10)
+			CHECK(block.data().front() == 12); // fork save version 12 carries the topple list (upstream's version 10)
 		}
 		std::string error;
 		const std::vector<std::string> sections = w.logic->stateHashSectionNames();
@@ -494,7 +494,7 @@ TEST_CASE("topple1: the script engine block carries the topple directions from v
 	XferSave save9;
 	e.xfer(save9);
 	REQUIRE(!save9.data().empty());
-	CHECK(save9.data().front() == 11); // fork: always fork version 11 (ScriptEngineXfer.cpp); the topple list is written empty
+	CHECK(save9.data().front() == 12); // fork: always fork version 12 (ScriptEngineXfer.cpp); the topple list is written empty
 	const Coord3D p1{ 300.0f, 500.0f, 0.0f }, p2{ -40.0f, 12.5f, 3.0f };
 	e.setToppleDirection("Keep", &p1);
 	e.setToppleDirection("Gate", &p2);
@@ -504,7 +504,7 @@ TEST_CASE("topple1: the script engine block carries the topple directions from v
 	XferSave save10;
 	e.xfer(save10);
 	REQUIRE(!save10.data().empty());
-	CHECK(save10.data().front() == 11);
+	CHECK(save10.data().front() == 12);
 	CHECK(save10.data().size() == save9.data().size() + 2 * (4 + 12)); // fork: the count is in both blocks; each entry's CRC and point
 	{
 		XferLoad load(save9.data());
@@ -537,7 +537,7 @@ TEST_CASE("topple1: the script engine block carries the topple directions from v
 		CHECK(h.value() == h10.value());
 	}
 	std::vector<std::uint8_t> future = save10.data();
-	future.front() = 12; // fork: 11 is the current version
+	future.front() = 13; // fork: 12 is the current version
 	XferLoad bad(future);
 	CHECK_THROWS_AS(e.xfer(bad), XferException);
 }

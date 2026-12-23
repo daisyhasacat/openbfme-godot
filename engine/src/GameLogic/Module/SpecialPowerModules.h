@@ -195,7 +195,7 @@ protected:
 	// module's initiate) and, unless UpdateModuleStartsAttack, the trigger. `loc` null: doSpecialPower (the object's own position)
 	bool baseDo(const Coord3D *loc, const Object *target, unsigned options);
 	// RW 0x897987 (lane SPELL-2): the script / EVA notices (counted), the view object (counted, S-920), the recharge unless UpdateModuleStartsAttack,
-	// OnTriggerRechargeSpecialPower, the light point cost (S-531), SetModelCondition (lane HERO-1), TriggerFX, then either TheGlobalWeatherSystem
+	// OnTriggerRechargeSpecialPower, the light point cost (PORT-113, RW 0x897A5E), SetModelCondition (lane HERO-1), TriggerFX, then either TheGlobalWeatherSystem
 	// (AttributeModifierWeatherBased: the map-wide modifier, ChangeWeather) or the attribute modifier scan around `loc` (RW 0x8977BF)
 	void triggerSpecialPower(const Coord3D *loc, const Object *target);
 	// RW 0x8977BF: the victim tests (IGNORED_IN_GUI, self, AffectGood / AffectEvil, AffectAllies) then vslot 0x34 for each
@@ -261,8 +261,8 @@ private:
 // first UpgradeOCL whose science the player owns, else OCL (RW 0x8C7393); CREATE_AT_LOCATION (case 3, RW 0x8C776B) creates it with the module's
 // object as the source at the location (RW 0x8C7690 -> OCL::create RW 0x5F00CA); then every UpgradeName the player lacks is granted (RW
 // 0x8C76A5 .. 0x8C770A). Lane SPELL-2: doSpecialPower RW 0x8C73EF / AtObject RW 0x8C73D7, CREATE_AT_LOCATION, USE_OWNER_OBJECT (4), CREATE_ABOVE_LOCATION
-// (5: z + 300.0f, RW 0xBD9E90) and USE_SECONDARY_OBJECT_LOCATION (8: the closest object the NearestSecondaryObjectFilter allows, RW 0xA39090) run; the map edge
-// cases (0, 1, 2, 6) and the army spawn points (7) are counted (S-530).
+// (5: z + 300.0f, RW 0xBD9E90), the map-edge cases (0, 1, 2, 6: TerrainLogic vslots 0x34 / 0x38 + Pathfinder RW 0x006EF173 / BFME2 0x006EDDA9) and
+// USE_SECONDARY_OBJECT_LOCATION (8: the closest object the NearestSecondaryObjectFilter allows, RW 0xA39090) run; the army spawn points (7) are counted (S-530).
 class OCLSpecialPowerModuleData : public SpecialPowerModuleData
 {
 public:
@@ -289,7 +289,7 @@ public:
 
 private:
 	const ObjectCreationList *pickOCL() const; // RW 0x8C7393
-	void createOCL(const ObjectCreationList *ocl, const Coord3D &where, bool hasSecondary);
+	void createOCL(const ObjectCreationList *ocl, const Coord3D &where, const Coord3D *secondary = nullptr, bool countUnportedSecondary = false);
 	const OCLSpecialPowerModuleData *m_data;
 	std::vector<ObjectID> m_created; // the objects of the last cast (tests, the HUD)
 	ObjectID m_secondaryUsed = INVALID_ID; // USE_SECONDARY_OBJECT_LOCATION: the object found by the last cast (tests)
@@ -323,7 +323,8 @@ void registerAll(ModuleFactory &modules);
 // RW 0x68C26D Object::getSpecialPowerModule: the first behavior module whose special power template is `t` (null for none)
 SpecialPowerModuleInterface *findModule(const Object &obj, const SpecialPowerTemplate *t);
 // RW 0x7B1D79 SpecialPowerStore::canUseSpecialPower: the module exists and its requirements are met, the player owns one of the template's
-// RequiredSciences (RW 0x6AC22F, an empty list passes), the light point test (RW 0x6AA8FB: no manager in a skirmish, S-531) and none of the
+// RequiredSciences (RW 0x6AC22F, an empty list passes), the light point test (PORT-113, RW 0x7B1E07 -> 0x6AA8FB: a power no light point level names
+// passes, a named one needs the player's points to reach its LightPointCost) and none of the
 // PreventActivationConditions statuses is on the object (RW 0x75CDC4)
 bool canUseSpecialPower(const Object &obj, const SpecialPowerTemplate *t);
 // RW 0x68E754 / 0x68E7AC / ... Object::doSpecialPower*: nothing while the object is disabled; unless forced, canUseSpecialPower; then the

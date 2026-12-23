@@ -16,6 +16,7 @@
 #include "Common/Team.h"
 #include "GameClient/ControlBarCommands.h"
 #include "GameClient/MapChunks.h"
+#include "GameLogic/AI/AIClosestEnemy.h"
 #include "GameLogic/AI/AIGarrisonStates.h"
 #include "GameLogic/AI/AIGuard.h"
 #include "GameLogic/BitFlags.h"
@@ -25,6 +26,7 @@
 #include "GameLogic/Module/ActiveBody.h"
 #include "GameLogic/Object/ExperienceTracker.h"
 #include "GameLogic/Object/Object.h"
+#include "GameLogic/Module/UpgradeModuleClasses.h"
 #include "GameLogic/Object/PartitionManager.h"
 #include "GameLogic/ObjectTemplateInfo.h"
 #include "GameLogic/ScriptEngine/ScriptActions.h"
@@ -322,6 +324,198 @@ TEST_CASE("script4 TEAM_RECRUIT_UNITS_FROM_TEAM (RW 0x7C2C7A -> Team RW 0x7A449F
 	CHECK(e.stats().unportedActions.empty());
 }
 
+namespace
+{
+// RECRUIT_COMBO_UNITS_FROM_TEAM: parts (plain units; PartA names two BuildVariations), combo templates (COMBO_HORDE + HordeContain SplitHorde, never
+// spawned) and PikeHorde, a SwordHorde whose ComboHorde names ArcherHorde
+std::string comboPart(const char *name, const char *extra = "")
+{
+	return std::string("Object ") + name + "\n  KindOf = INFANTRY SELECTABLE\n" + extra +
+		   "  Geometry = CYLINDER\n  GeometryMajorRadius = 8\n  GeometryMinorRadius = 8\n  GeometryHeight = 20\n"
+		   "  Body = ActiveBody ModuleTag_Body\n    MaxHealth = 100\n  End\nEnd\n";
+}
+
+std::string comboTemplate(const char *name, const char *kindOf, const std::vector<const char *> &splitResults)
+{
+	std::string s = std::string("Object ") + name + "\n  KindOf = " + kindOf + "\n  Behavior = HordeContain ModuleTag_Contain\n";
+	int rank = 1;
+	for (const char *r : splitResults)
+	{
+		s += std::string("    SplitHorde = SplitResult:") + r + " UnitType:Swordsman RankNumber:" + std::to_string(rank++) + "\n";
+	}
+	return s + "  End\nEnd\n";
+}
+
+std::string comboObjects()
+{
+	std::string s = comboPart("PartA", "  BuildVariations = PartA1 PartA2\n") + comboPart("PartA1") + comboPart("PartA2") + comboPart("PartB") +
+					comboPart("PartC") + comboPart("PartD");
+	s += comboTemplate("ComboAB", "HORDE COMBO_HORDE", { "PartA", "PartB", "PartC" }); // a third SplitResult is never read
+	s += comboTemplate("ComboCD", "HORDE COMBO_HORDE", { "PartC", "PartD" });
+	s += comboTemplate("ComboOne", "HORDE COMBO_HORDE", { "PartA" });     // one SplitHorde: nothing
+	s += comboTemplate("NotCombo", "HORDE", { "PartA", "PartB" });        // no COMBO_HORDE: nothing
+	s += comboTemplate("ComboMissing", "HORDE COMBO_HORDE", { "PartA", "NoSuchPart" });
+	s += comboTemplate("SwordArcherCombo", "HORDE COMBO_HORDE", { "SwordHorde", "ArcherHorde" });
+	s += comboTemplate("PikeArcherCombo", "HORDE COMBO_HORDE", { "PikeHorde", "ArcherHorde" });
+	s += comboTemplate("DummySwordCombo", "HORDE COMBO_HORDE", { "Dummy", "SwordHorde" });
+	s += "Object PikeHorde\n"
+		 "  KindOf = HORDE MELEE_HORDE LARGE_RECTANGLE_PATHFIND SELECTABLE CAN_ATTACK\n"
+		 "  Geometry = BOX\n  GeometryMajorRadius = 30\n  GeometryMinorRadius = 45\n  GeometryHeight = 20\n"
+		 "  Body = ImmortalBody ModuleTag_Body\n    MaxHealth = 1\n  End\n"
+		 "  Behavior = HordeAIUpdate ModuleTag_AI\n  End\n"
+		 "  Behavior = HordeContain ModuleTag_Contain\n"
+		 "    RankInfo = RankNumber:1 UnitType:Swordsman Position:X:50 Y:0 Position:X:50 Y:20 Position:X:50 Y:-20\n"
+		 "    InitialPayload = Swordsman 3\n"
+		 "    ComboHorde = Target:ArcherHorde Result:PikeArcherCombo\n"
+		 "  End\n"
+		 "  LocomotorSet\n    Locomotor = HordeLoco\n    Condition = SET_NORMAL\n    Speed = 50\n  End\n"
+		 "End\n";
+	return s;
+}
+
+bool hasNotePrefix(ScriptEngine &e, const std::string &prefix)
+{
+	for (const auto &kv : e.stats().notes)
+	{
+		if (kv.first.compare(0, prefix.size(), prefix) == 0)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+struct ComboWorld
+{
+	combattest::CombatWorld w;
+	ScriptEngine &e;
+	Team *src = nullptr;
+	Team *dst = nullptr;
+	Team *def = nullptr;
+
+	ComboWorld() : w(comboObjects().c_str()), e(w.logic->scriptEngine())
+	{
+		startEngine(*w.logic);
+		Player *alice = w.playerOf('A');
+		TeamFactory &teams = w.logic->players().teams();
+		src = teams.createTeam(teams.initTeam("ComboSrc", alice, false), true);
+		dst = teams.createTeam(teams.initTeam("ComboDst", alice, false), true);
+		def = alice->getDefaultTeam();
+		REQUIRE(src);
+		REQUIRE(dst);
+		REQUIRE(def);
+		REQUIRE(def != src);
+		REQUIRE(def != dst);
+	}
+	// a unit in the source team, in this order
+	Object *add(const char *name, float x)
+	{
+		Object *o = w.unit(name, 'A', x, 500.0f);
+		o->setTeam(src);
+		return o;
+	}
+	void recruit(const std::string &type, int count)
+	{
+		run(e, act("RECRUIT_COMBO_UNITS_FROM_TEAM", { sp(3, qual(dst)), ip(0, count), sp(61, type), sp(3, qual(src)) }));
+	}
+};
+} // namespace
+
+TEST_CASE("script4 RECRUIT_COMBO_UNITS_FROM_TEAM (case 535, RW 0x7CEB9B -> RW 0x7CAE09 -> Team RW 0x7A4606): the nine retail uses name combo templates "
+		  "RotWK 2.01 lacks; a type that is no COMBO_HORDE with two SplitHorde entries naming templates does nothing")
+{
+	ComboWorld c;
+	Object *a1 = c.add("PartA1", 100.0f);
+	Object *b = c.add("PartB", 200.0f);
+	// the census: <This Team> recruits from itself, count 5, an Isengard / Mordor / Gondor / Rohan combo name; none is a RotWK 2.01 template
+	for (const char *type : { "IsengardCrossbowPikemanComboHorde", "IsengardFighterCrossbowComboHorde", "MordorFighterArcherComboHorde",
+							  "GondorFighterArcherComboHorde", "GondorTowerArcherComboHorde", "RohanPeasantArcherComboHorde" })
+	{
+		c.recruit(type, 5);
+	}
+	c.recruit("PartA", 5);        // a template, but no COMBO_HORDE (RW 0x7A4680)
+	c.recruit("NotCombo", 5);     // HORDE with two SplitHorde entries, no COMBO_HORDE
+	c.recruit("ComboOne", 5);     // one SplitHorde entry (RW 0x7A46E2: more than one needed)
+	c.recruit("ComboMissing", 5); // the second SplitResult names no template (RW 0x7A4721)
+	c.recruit("", 5);
+	CHECK(a1->getTeam() == c.src);
+	CHECK(b->getTeam() == c.src);
+	CHECK(c.dst->getFirstMember() == nullptr);
+	CHECK(c.e.stats().unportedActions.empty());
+	CHECK(c.e.stats().notes.empty());
+}
+
+TEST_CASE("script4 RECRUIT_COMBO_UNITS_FROM_TEAM (Team RW 0x7A4606): one of each SplitResult from the source's members, a later BuildVariation "
+		  "replacing the first part found (RW 0x7A407A); the pair joins the player's default team; no HORDE: no combination; the count is tested after a pass")
+{
+	ComboWorld c;
+	// RW 0x68AD89 inserts at the head. Add in reverse scan order so the
+	// newest two variations are both seen before the newest PartB.
+	Object *pd = c.add("PartD", 700.0f);
+	Object *pc = c.add("PartC", 600.0f);
+	Object *b2 = c.add("PartB", 500.0f);
+	Object *a3 = c.add("PartA1", 400.0f);
+	Object *b1 = c.add("PartB", 300.0f);
+	Object *a2 = c.add("PartA2", 200.0f);
+	Object *a1 = c.add("PartA1", 100.0f);
+	REQUIRE(c.src->getLastMember() == a1);
+	c.recruit("ComboAB", 5);
+	// PartA1 is taken first (among PartA's BuildVariations), PartA2 replaces it (RW 0x7A477B .. 0x7A478A); the first PartB is the second part and
+	// the scan stops there (RW 0x7A47B3), before the later PartA1
+	CHECK(a2->getTeam() == c.def);
+	CHECK(b1->getTeam() == c.def);
+	CHECK(a1->getTeam() == c.src);
+	CHECK(a3->getTeam() == c.src);
+	CHECK(b2->getTeam() == c.src);
+	CHECK(pc->getTeam() == c.src); // ComboAB's third SplitResult is never read
+	CHECK(c.dst->getFirstMember() == nullptr); // no combination, nothing recruited
+	// an object list: count 0 ends the worker after the first name's pass (RW 0x7A48C1: 0 >= 0), so ComboCD's parts stay; a3 replaces a1 again
+	c.e.objectListAdd("Combos", "ComboAB", true);
+	c.e.objectListAdd("Combos", "ComboCD", true);
+	c.recruit("Combos", 0);
+	CHECK(a3->getTeam() == c.def);
+	CHECK(b2->getTeam() == c.def);
+	CHECK(a1->getTeam() == c.src);
+	CHECK(pc->getTeam() == c.src);
+	CHECK(pd->getTeam() == c.src);
+	// count 1: ComboAB finds no pair any more, the next name does
+	c.recruit("Combos", 1);
+	CHECK(pc->getTeam() == c.def);
+	CHECK(pd->getTeam() == c.def);
+	CHECK(a1->getTeam() == c.src); // no PartB left for it
+	CHECK(c.dst->getFirstMember() == nullptr);
+	CHECK(c.e.stats().unportedActions.empty());
+	CHECK(c.e.stats().notes.empty());
+}
+
+TEST_CASE("script4 RECRUIT_COMBO_UNITS_FROM_TEAM: the HORDE part asks its HordeContainInterface slot 0x70 (RW 0x871D41): no ComboHorde entry naming the "
+		  "other horde: no; a named one, or a part that is no horde, would combine (slot 0x74, RW 0x876481, not ported: S-7680 noted, nothing recruited)")
+{
+	ComboWorld c;
+	Object *sword = c.add("SwordHorde", 100.0f);
+	Object *archer = c.add("ArcherHorde", 300.0f);
+	c.recruit("SwordArcherCombo", 5);
+	CHECK(sword->getTeam() == c.def);
+	CHECK(archer->getTeam() == c.def);
+	CHECK_FALSE(hasNotePrefix(c.e, "[S-7680]")); // SwordHorde has no ComboHorde entry: RW 0x87043B finds none
+	Object *pike = c.add("PikeHorde", 500.0f);
+	Object *archer2 = c.add("ArcherHorde", 700.0f);
+	c.recruit("PikeArcherCombo", 5);
+	CHECK(pike->getTeam() == c.def);
+	CHECK(archer2->getTeam() == c.def);
+	CHECK(hasNotePrefix(c.e, "[S-7680] RECRUIT_COMBO_UNITS_FROM_TEAM: the horde combination (HordeContainInterface slot 0x74"));
+	CHECK(c.dst->getFirstMember() == nullptr);
+	// the first part is no HORDE: the second asks; a Dummy is in no horde: the leader / banner carrier path (RW 0x871DFE)
+	Object *dummy = c.add("Dummy", 100.0f);
+	Object *sword2 = c.add("SwordHorde", 300.0f);
+	c.recruit("DummySwordCombo", 5);
+	CHECK(dummy->getTeam() == c.def);
+	CHECK(sword2->getTeam() == c.def);
+	CHECK(hasNotePrefix(c.e, "[S-7680] RECRUIT_COMBO_UNITS_FROM_TEAM: the leader / banner carrier test"));
+	CHECK(c.dst->getFirstMember() == nullptr);
+	CHECK(c.e.stats().unportedActions.empty());
+}
+
 TEST_CASE("script4 UNIT_SET_MODELCONDITION_FOR_DURATION (RW 0x7C6404 -> Object RW 0x695209): a lone unit's timed bit for _ftol2(5 * seconds) frames, a "
 		  "zero duration for good; a horde's share: cvttss2si(n * fraction + 0.5) members chosen with one logic random draw per member")
 {
@@ -434,6 +628,101 @@ TEST_CASE("script4 conditions: EVAL_TEAM_HEALTH (RW 0x7E98D2) never reads hit po
 	CHECK(e.stats().unportedConditions.empty());
 }
 
+TEST_CASE("script4 conditions: TEAM_IS_ATTACKED_AND_CANNOT_RETALIATE_ALL / _ANY (RW 0x7ED0B6 / 0x7ED09C -> RW 0x7EB046(team, 0 / 1)): an idle member "
+		  "hit in the last 5 * 5 frames by a live source that it cannot attack, or can attack but neither reach from where it stands nor path to")
+{
+	combattest::CombatWorld w;
+	startEngine(*w.logic);
+	ScriptEngine &e = w.logic->scriptEngine();
+	// Bob's team: two Dummies (no weapon: never able to retaliate). The sources stand far away (beyond every VisionRange) so nothing acts on its own
+	Object *d1 = w.unit("Dummy", 'B', 300.0f, 300.0f);
+	Object *d2 = w.unit("Dummy", 'B', 300.0f, 500.0f);
+	Object *far1 = w.unit("Dummy", 'A', 900.0f, 900.0f);
+	Object *far2 = w.unit("Dummy", 'A', 900.0f, 700.0f);
+	const std::string bob = qual(w.teamB());
+	auto all = [&](const std::string &team) { return eval(e, cond("TEAM_IS_ATTACKED_AND_CANNOT_RETALIATE_ALL", { sp(3, team) })); };
+	auto any = [&](const std::string &team) { return eval(e, cond("TEAM_IS_ATTACKED_AND_CANNOT_RETALIATE_ANY", { sp(3, team) })); };
+	// a hit from `source` writes the body's last damage record (frame + 0xAC, source + 8); no frame is run, so every member stays idle
+	auto hit = [&](Object *on, const Object *source) {
+		DamageInfo d;
+		d.m_input.m_amount = 1.0f;
+		d.m_input.m_damageType = DAMAGE_UNRESISTABLE;
+		d.m_input.m_sourceID = source ? source->getID() : INVALID_ID;
+		d.m_input.m_sourcePlayerMask = source ? 1u << source->getControllingPlayer()->getPlayerIndex() : 0u;
+		on->attemptDamage(d);
+	};
+	auto lastHit = [](Object *o) { return dynamic_cast<const ActiveBody *>(o->getBodyModule())->lastDamageFrame(); };
+	CHECK_FALSE(all(bob)); // nobody was attacked
+	CHECK_FALSE(any(bob));
+	hit(d1, far1);
+	CHECK(all(bob)); // d1 was hit and cannot answer; d2 was not hit and counts for nothing (ALL does not ask every member)
+	CHECK(any(bob));
+	CHECK_FALSE(all(qual(w.teamA())));
+	CHECK_FALSE(all("Bob/NoSuchTeam"));
+	CHECK_FALSE(any("Bob/NoSuchTeam"));
+	// a member that is not idle (AI vslot 0x1B8): ALL answers false, ANY skips it
+	d2->getAIUpdateInterface()->aiMoveToPosition(Coord3D{ 300.0f, 520.0f, 0.0f }, CMD_FROM_SCRIPT);
+	REQUIRE_FALSE(d2->getAIUpdateInterface()->isIdle());
+	CHECK_FALSE(all(bob));
+	CHECK(any(bob));
+	REQUIRE(w.runUntil([&] { return d2->getAIUpdateInterface()->isIdle(); }, 200) < 200); // tolerance: the 20-unit walk ends well within the limit
+	// the window: last + 5 * LOGICFRAMES_PER_SECOND >= the frame (RW 0x7EB0F3 .. 0x7EB100, unsigned)
+	hit(d1, far1);
+	const UnsignedInt last = lastHit(d1);
+	REQUIRE(last == w.logic->getFrame());
+	w.runUntil([&] { return w.logic->getFrame() == last + 25u; }, 100);
+	REQUIRE(w.logic->getFrame() == last + 25u);
+	CHECK(all(bob));
+	CHECK(any(bob));
+	w.frames(1);
+	CHECK_FALSE(all(bob));
+	CHECK_FALSE(any(bob));
+	// the source must exist and be alive (RW 0x7EB11F / 0x7EB125); a record without a source counts for nothing
+	hit(d1, nullptr);
+	CHECK_FALSE(all(bob));
+	hit(d2, far2);
+	CHECK(all(bob));
+	const ObjectID far2Id = far2->getID();
+	w.logic->destroyObject(far2);
+	w.frames(2);
+	REQUIRE(w.byId(far2Id) == nullptr);
+	CHECK_FALSE(all(bob));
+	CHECK_FALSE(any(bob));
+
+	// Slashers (a melee weapon, no idle scan): a member that can retaliate
+	Object *s1 = w.unit("Slasher", 'B', 600.0f, 300.0f);
+	Object *nearSrc = w.unit("Dummy", 'A', 630.0f, 300.0f);
+	hit(d1, far1);
+	CHECK(all(bob));
+	hit(s1, nearSrc); // within its VisionRange 150: the melee weapon reaches it from here (RW 0x6FF7FA)
+	REQUIRE(AI::canAttackFromHere(*s1, *nearSrc));
+	CHECK_FALSE(all(bob)); // one attacked member can answer
+	CHECK(any(bob));       // d1 still cannot
+	const ObjectID nearId = nearSrc->getID();
+	w.logic->destroyObject(nearSrc);
+	w.frames(30); // every record is older than the window now
+	REQUIRE(w.byId(nearId) == nullptr);
+	REQUIRE(s1->getAIUpdateInterface()->isIdle());
+	CHECK_FALSE(any(bob));
+	// a far source: not reachable from here, but a quick path to it exists on the open map (RW 0x66403D): it can answer
+	hit(s1, far1);
+	REQUIRE_FALSE(AI::canAttackFromHere(*s1, *far1));
+	CHECK_FALSE(all(bob));
+	CHECK_FALSE(any(bob));
+	// the same unit IMMOBILE (status 0x31): RW 0x6F5BB0 finds no path ("Failure 1"), so it cannot answer
+	s1->setStatus((unsigned)statusBit("IMMOBILE"), true);
+	CHECK(all(bob));
+	CHECK(any(bob));
+	s1->setStatus((unsigned)statusBit("IMMOBILE"), false);
+	// the possible-to-attack filter (RW 0x660CA4): a source the member may not attack (NO_ATTACK_FROM_AI, an AI-source command) cannot be answered
+	CHECK_FALSE(all(bob));
+	far1->setStatus((unsigned)statusBit("NO_ATTACK_FROM_AI"), true);
+	CHECK(all(bob));
+	far1->setStatus((unsigned)statusBit("NO_ATTACK_FROM_AI"), false);
+	CHECK_FALSE(all(bob));
+	CHECK(e.stats().unportedConditions.empty());
+}
+
 TEST_CASE("script4 conditions: BUILT_BY_PLAYER (RW 0x7EA59C) counts dead objects too and needs the raw name to be a template; COMPARE_NUM_PLAYERS_IN_GAME "
 		  "(RW 0x6A8630(0): playable sides not defeated); PLAYER_HAS_SCIENCEPURCHASEPOINTS (RW 0x7E50AE); NAMED_ATTACKED_BY_OBJECTTYPE (RW 0x7EA374)")
 {
@@ -468,6 +757,73 @@ TEST_CASE("script4 conditions: BUILT_BY_PLAYER (RW 0x7EA59C) counts dead objects
 	const int ran = w.runUntil([&] { return eval(e, cond("NAMED_ATTACKED_BY_OBJECTTYPE", { sp(14, "D"), sp(61, "Swordsman") })); }, 200);
 	CHECK(ran < 200); // tolerance: the first hit lands within the swing time, any frame under the limit
 	CHECK(!eval(e, cond("NAMED_ATTACKED_BY_OBJECTTYPE", { sp(14, "D"), sp(61, "Dummy") })));
+	CHECK(e.stats().unportedConditions.empty());
+}
+
+TEST_CASE("script4 conditions: TEAM_ATTACKED_BY_OBJECTTYPE (RW 0x7EBAC5 -> RW 0x7EA41D): any member whose last damage record's source still exists and "
+		  "has a template in the type set (one name or an object list)")
+{
+	combattest::CombatWorld w;
+	startEngine(*w.logic);
+	ScriptEngine &e = w.logic->scriptEngine();
+	// Bob's team: two Dummies (no weapon); the sources stand beyond the Swordsman's VisionRange 150 so nothing fights on its own
+	Object *d1 = w.unit("Dummy", 'B', 300.0f, 300.0f);
+	Object *d2 = w.unit("Dummy", 'B', 300.0f, 700.0f);
+	Object *sword = w.unit("Swordsman", 'A', 900.0f, 100.0f);
+	Object *dummySource = w.unit("Dummy", 'A', 900.0f, 900.0f);
+	const std::string bob = qual(w.teamB());
+	auto attacked = [&](const std::string &team, const char *types) {
+		return eval(e, cond("TEAM_ATTACKED_BY_OBJECTTYPE", { sp(3, team), sp(61, types) }));
+	};
+	// a hit from `source` (the record of DamageInfo's source, RW 0x8C4294 ..), then two frames so the next hit replaces no record of this frame
+	auto hit = [&](Object *on, const Object *source) {
+		DamageInfo d;
+		d.m_input.m_amount = 1.0f;
+		d.m_input.m_damageType = DAMAGE_UNRESISTABLE;
+		d.m_input.m_sourceID = source ? source->getID() : INVALID_ID;
+		d.m_input.m_sourcePlayerMask = source ? 1u << source->getControllingPlayer()->getPlayerIndex() : 0u;
+		on->attemptDamage(d);
+		w.frames(2);
+	};
+	CHECK(!attacked(bob, "Swordsman")); // no member has a damage record (vslot 0x40)
+	CHECK(!attacked(bob, "Dummy"));
+	hit(d2, dummySource);
+	CHECK(!attacked(bob, "Swordsman"));
+	CHECK(attacked(bob, "Dummy"));
+	hit(d1, sword);
+	// one member's attacker is a Swordsman, the other's a Dummy: whichever member comes first, one of the two answers needs the walk past it
+	CHECK(attacked(bob, "Swordsman"));
+	CHECK(attacked(bob, "Dummy"));
+	CHECK(!attacked(bob, "Archer"));
+	CHECK(!attacked(bob, "swordsman")); // the names compare with case (RW 0x9A7C56)
+	CHECK(!attacked(bob, ""));
+	// an object list's names (RW 0x96E85F builds the set from the list)
+	run(e, act("OBJECTLIST_ADDOBJECTTYPE", { sp(60, "Melee"), sp(15, "Archer") }));
+	CHECK(!attacked(bob, "Melee"));
+	run(e, act("OBJECTLIST_ADDOBJECTTYPE", { sp(60, "Melee"), sp(15, "Swordsman") }));
+	CHECK(attacked(bob, "Melee"));
+	// Alice's team was never hit; an unknown team is no team (RW 0x7EA451)
+	CHECK(!attacked(qual(w.teamA()), "Dummy"));
+	CHECK(!attacked("Bob/NoSuchTeam", "Swordsman"));
+	// a record without a source object (RW 0x449681 finds none) and a destroyed attacker: the records stay, their sources are not found
+	Object *d3 = w.unit("Dummy", 'B', 600.0f, 300.0f);
+	hit(d3, nullptr);
+	const ObjectID dummySourceId = dummySource->getID();
+	w.logic->destroyObject(dummySource);
+	w.frames(2);
+	REQUIRE(w.byId(dummySourceId) == nullptr);
+	CHECK(!attacked(bob, "Dummy"));
+	CHECK(attacked(bob, "Swordsman"));
+	const ObjectID swordId = sword->getID();
+	w.logic->destroyObject(sword);
+	w.frames(2);
+	REQUIRE(w.byId(swordId) == nullptr);
+	CHECK(!attacked(bob, "Swordsman"));
+	// the real path: a Swordsman's swing writes the record of a member
+	Object *second = w.unit("Swordsman", 'A', 330.0f, 700.0f);
+	second->getAIUpdateInterface()->aiAttackObject(d2, CMD_FROM_SCRIPT);
+	const int ran = w.runUntil([&] { return attacked(bob, "Swordsman"); }, 200);
+	CHECK(ran < 200); // tolerance: the first hit lands within the swing time, any frame under the limit
 	CHECK(e.stats().unportedConditions.empty());
 }
 
@@ -591,6 +947,221 @@ TEST_CASE("script4 NAMED_ / TEAM_USE_COMMANDBUTTON_ABILITY (RW 0x7C6243 / 0x7C11
 	CHECK(e.stats().unportedActions.empty());
 }
 
+namespace
+{
+
+// a type whose own set is missing and whose CommandSetUpgrade names a second set (the REMOVE action's module walk, RW 0x7C6803)
+const char *const kCaptain = "CommandSet Set_CaptainUpg\n  1 = Command_Halt\n  6 = Command_Upg\n  7 = Command_Halt\nEnd\n"
+							 "Object Captain\n"
+							 "  CommandSet = Set_Missing\n"
+							 "  Behavior = CommandSetUpgrade ModuleTag_CSU\n"
+							 "    TriggeredBy = Upgrade_X\n"
+							 "    CommandSet = Set_CaptainUpg\n"
+							 "  End\n"
+							 "End\n";
+
+struct OverrideWorld : ButtonWorld
+{
+	OverrideWorld()
+	{
+		UpgradeModuleClasses::registerAll(w.w.modules);
+		const std::string err = w.w.load(kCaptain, INI_LOAD_OVERWRITE, "captain.ini");
+		REQUIRE_MESSAGE(err.empty(), err);
+	}
+	const CommandSet &set(const char *name) const
+	{
+		const CommandSet *s = store.findCommandSet(name);
+		REQUIRE(s);
+		return *s;
+	}
+	const CommandButton *button(const char *name) const { return store.findCommandButton(name); }
+	ScriptEngine &engine() { return w.logic->scriptEngine(); }
+};
+
+ScriptActionRec removeButton(const char *button, const char *type)
+{
+	return act("COMMANDBAR_REMOVE_BUTTON_OBJECTTYPE", { sp(39, button), sp(15, type) });
+}
+
+ScriptActionRec addButton(const char *button, const char *type, int slot)
+{
+	return act("COMMANDBAR_ADD_BUTTON_OBJECTTYPE_SLOT", { sp(39, button), sp(15, type), ip(0, slot) });
+}
+
+} // namespace
+
+TEST_CASE("script4 COMMANDBAR_REMOVE_BUTTON_OBJECTTYPE (RW 0x7C6793): every slot 0 .. 32 of the type's set holding the button by name gets an empty "
+		  "override, then the same in each CommandSetUpgrade's set; CommandSet::getCommandButton (RW 0x80C837) answers the override; an unknown type, "
+		  "button or set does nothing")
+{
+	OverrideWorld f;
+	ScriptEngine &e = f.engine();
+	const CommandButton *upg = f.button("Command_Upg");
+	const CommandButton *halt = f.button("Command_Halt");
+	REQUIRE(upg);
+	REQUIRE(halt);
+	const CommandSet &commando = f.set("Set_Commando");
+	const CommandSet &captainUpg = f.set("Set_CaptainUpg");
+	REQUIRE(commando.getCommandButton(0) == upg);
+	REQUIRE(commando.getCommandButton(1) == upg);
+	REQUIRE(commando.getCommandButton(2) == halt);
+
+	run(e, removeButton("Command_Upg", "Commando"));
+	CHECK(commando.getCommandButton(0) == nullptr); // both slots: no break (ZH stops at the first)
+	CHECK(commando.getCommandButton(1) == nullptr);
+	CHECK(commando.getCommandButton(2) == halt);
+	CHECK(f.store.controlBarOverrides().size() == 2);
+	CHECK(commando.m_command[0] == upg); // the parsed set itself is unchanged
+	CHECK(captainUpg.getCommandButton(5) == upg); // another set holding the button: not the type's
+	CHECK(e.stats().unportedActions.empty());
+	CHECK(e.stats().clientRequests.empty());
+	CHECK(e.pendingClientRequests().empty());
+
+	// the names compare exactly (RW 0x4065AA); unknown names do nothing
+	run(e, removeButton("command_halt", "Commando"));
+	run(e, removeButton("Command_Nothing", "Commando"));
+	run(e, removeButton("Command_Halt", "NoSuchType"));
+	CHECK(f.store.controlBarOverrides().size() == 2);
+	CHECK(commando.getCommandButton(2) == halt);
+
+	// the Captain's own set is missing: its slots are skipped and the CommandSetUpgrade's set is still edited (every match)
+	run(e, removeButton("Command_Halt", "Captain"));
+	CHECK(captainUpg.getCommandButton(0) == nullptr);
+	CHECK(captainUpg.getCommandButton(5) == upg);
+	CHECK(captainUpg.getCommandButton(6) == nullptr);
+	CHECK(f.store.controlBarOverrides().size() == 4);
+	CHECK(f.store.controlBarOverrides().count({ 0, "Set_Missing" }) == 0);
+	CHECK(commando.getCommandButton(2) == halt); // the key is the set's name: Set_Commando isn't the Captain's
+	CHECK(e.stats().unportedActions.empty());
+}
+
+TEST_CASE("script4 COMMANDBAR_ADD_BUTTON_OBJECTTYPE_SLOT (RW 0x7BD65B): the button (final override) in slot P2 - 1 of the type's set name for 1 <= P2 <= 33; "
+		  "the logic reads the overrides (NAMED_USE_COMMANDBUTTON_ABILITY's set walk) and a later REMOVE finds the added button")
+{
+	OverrideWorld f;
+	ScriptEngine &e = f.engine();
+	const CommandButton *upg = f.button("Command_Upg");
+	const CommandButton *halt = f.button("Command_Halt");
+	const CommandSet &commando = f.set("Set_Commando");
+	Object *c = f.w.unit("Commando", 'A', 200.0f, 200.0f);
+	c->setName("C");
+	auto walk = [&] {
+		c->getAIUpdateInterface()->aiMoveToPosition(Coord3D{ 800.0f, 800.0f, 0.0f }, CMD_FROM_SCRIPT);
+		REQUIRE(c->getAIUpdateInterface()->currentStateId() != (unsigned)AI_IDLE);
+	};
+
+	// the removed STOP button isn't in the set any more: the script's use of it does nothing (RW 0x7C6243 walks the set through RW 0x80C837)
+	run(e, removeButton("Command_Halt", "Commando"));
+	walk();
+	run(e, act("NAMED_USE_COMMANDBUTTON_ABILITY", { sp(14, "C"), sp(34, "Command_Halt") }));
+	CHECK(c->getAIUpdateInterface()->currentStateId() != (unsigned)AI_IDLE);
+
+	// added back in slot 1 (index 0): found again
+	run(e, addButton("Command_Halt", "Commando", 1));
+	CHECK(commando.getCommandButton(0) == halt);
+	CHECK(commando.getCommandButton(1) == upg);
+	run(e, act("NAMED_USE_COMMANDBUTTON_ABILITY", { sp(14, "C"), sp(34, "Command_Halt") }));
+	CHECK(c->getAIUpdateInterface()->currentStateId() == (unsigned)AI_IDLE);
+
+	// the slot bounds (RW 0x7BD685 .. 0x7BD68E): 0 and 34 do nothing, 33 is index 32; an unknown button or type does nothing
+	const size_t before = f.store.controlBarOverrides().size();
+	run(e, addButton("Command_Upg", "Commando", 0));
+	run(e, addButton("Command_Upg", "Commando", 34));
+	run(e, addButton("Command_Upg", "Commando", -2147483647 - 1)); // checked before the - 1 (no overflow)
+	run(e, addButton("Command_Nothing", "Commando", 4));
+	run(e, addButton("Command_Upg", "NoSuchType", 4));
+	CHECK(f.store.controlBarOverrides().size() == before);
+	run(e, addButton("Command_Upg", "Commando", 33));
+	CHECK(commando.getCommandButton(32) == upg);
+
+	// REMOVE reads the overrides: the added STOP in index 0 goes, index 2 stays empty
+	run(e, removeButton("Command_Halt", "Commando"));
+	CHECK(commando.getCommandButton(0) == nullptr);
+	CHECK(commando.getCommandButton(2) == nullptr);
+	CHECK(commando.getCommandButton(32) == upg);
+	CHECK(e.stats().unportedActions.empty());
+	CHECK(e.stats().clientRequests.empty());
+}
+
+TEST_CASE("script4 COMMANDBAR_ADD_BUTTON_OBJECTTYPE_SLOT (BFME2 0x7BCBA9): BFME2 1.06 accepts only slots 1 .. 32; slot 33 does nothing")
+{
+	OverrideWorld f2;
+	f2.w.logic->setEdition(GameEdition::BFME2_106);
+	ScriptEngine &e2 = f2.engine();
+	const CommandButton *upg2 = f2.button("Command_Upg");
+	const CommandSet &commando2 = f2.set("Set_Commando");
+	const size_t before2 = f2.store.controlBarOverrides().size();
+	run(e2, addButton("Command_Upg", "Commando", 33));
+	CHECK(f2.store.controlBarOverrides().size() == before2);
+	run(e2, addButton("Command_Upg", "Commando", 32));
+	CHECK(commando2.getCommandButton(31) == upg2);
+}
+
+TEST_CASE("script4 control bar overrides (RW GameLogic + 0x24): hashed and saved only when there are any (snapshot version 7), restored by a load, "
+		  "an unknown button loads as an empty slot, an older snapshot loads none, GameLogic::reset (RW 0x62D258) clears them, another world's store is left alone")
+{
+	OverrideWorld f;
+	ScriptEngine &e = f.engine();
+	GameLogic &logic = *f.w.logic;
+	const CommandSet &commando = f.set("Set_Commando");
+	std::string err;
+	const std::uint32_t h0 = logic.computeStateHash();
+	std::vector<std::uint8_t> none;
+	REQUIRE_MESSAGE(logic.saveSnapshot(none, &err), err);
+
+	run(e, removeButton("Command_Upg", "Commando"));
+	run(e, addButton("Command_Halt", "Commando", 5));
+	CommandButton ghost;
+	ghost.m_name = "Command_Ghost"; // no button of the store
+	f.store.setControlBarOverride("Set_Commando", 7, &ghost);
+	const std::uint32_t h1 = logic.computeStateHash();
+	CHECK(h1 != h0);
+	std::vector<std::uint8_t> with;
+	REQUIRE_MESSAGE(logic.saveSnapshot(with, &err), err);
+	CHECK(with != none);
+
+	// without overrides the game hashes and saves as before (no version 7)
+	f.store.clearControlBarOverrides();
+	CHECK(logic.computeStateHash() == h0);
+	std::vector<std::uint8_t> cleared;
+	REQUIRE_MESSAGE(logic.saveSnapshot(cleared, &err), err);
+	CHECK(cleared == none);
+
+	// the load restores them; the ghost's name resolves to no button: an empty slot (retail RW 0x630F9B)
+	REQUIRE_MESSAGE(logic.loadSnapshot(with, &err), err);
+	CHECK(f.store.controlBarOverrides().size() == 4);
+	CHECK(commando.getCommandButton(0) == nullptr);
+	CHECK(commando.getCommandButton(1) == nullptr);
+	CHECK(commando.getCommandButton(4) == f.button("Command_Halt"));
+	REQUIRE(f.store.controlBarOverrides().count({ 7, "Set_Commando" }) == 1);
+	CHECK(f.store.controlBarOverrides().at({ 7, "Set_Commando" }) == nullptr);
+	CHECK(logic.computeStateHash() != h0);
+
+	// a snapshot without them clears the store's
+	REQUIRE_MESSAGE(logic.loadSnapshot(none, &err), err);
+	CHECK(f.store.controlBarOverrides().empty());
+	CHECK(commando.getCommandButton(0) == f.button("Command_Upg"));
+	CHECK(logic.computeStateHash() == h0);
+
+	run(e, removeButton("Command_Upg", "Commando"));
+	REQUIRE(!f.store.controlBarOverrides().empty());
+	{
+		// another world's store selected (made for no ThingFactory of this logic): the hash doesn't read it and reset leaves it alone (a LiveGame torn
+		// down while a newer world is selected)
+		CommandStore other;
+		other.setControlBarOverride("Set_Commando", 0, nullptr);
+		CommandStore *const live = TheCommandStore;
+		TheCommandStore = &other;
+		CHECK(logic.computeStateHash() == h0);
+		logic.reset();
+		CHECK(other.controlBarOverrides().size() == 1);
+		TheCommandStore = live;
+	}
+	CHECK(!f.store.controlBarOverrides().empty());
+	logic.reset();
+	CHECK(f.store.controlBarOverrides().empty());
+}
+
 TEST_CASE("script4 SET_PLAYER_MONEY_TO_COUNTER (RW 0x7C3655): the mask's players' money summed; SET_PLAYER_KILLS_OF_TYPE_TO_COUNTER (RW 0x7C38F6): only "
 		  "for a one-player mask, the counter is left alone otherwise")
 {
@@ -608,6 +1179,46 @@ TEST_CASE("script4 SET_PLAYER_MONEY_TO_COUNTER (RW 0x7C3655): the mask's players
 	CHECK(e.counter("k").value == 42); // RW 0x6A85B6: no player for a mask of several
 	run(e, act("SET_PLAYER_KILLS_OF_TYPE_TO_COUNTER", { sp(11, "Alice"), sp(61, "Dummy"), sp(4, "k") }));
 	CHECK(e.counter("k").value == 0);
+	CHECK(e.stats().unportedActions.empty());
+}
+
+TEST_CASE("script4 SET_PLAYER_KILLS_OF_KINDOF_TO_COUNTER (RW 0x7C395E -> RW 0x79E47A): the one player's kills of the templates with the KindOf bit, over "
+		  "every victim; no counter without one player")
+{
+	combattest::CombatWorld w;
+	startEngine(*w.logic);
+	ScriptEngine &e = w.logic->scriptEngine();
+	Player *alice = w.playerOf('A');
+	Player *bob = w.playerOf('B');
+	Player *neutral = w.logic->players().getNeutralPlayer();
+	REQUIRE(neutral != nullptr);
+	REQUIRE(neutral != bob);
+	ScoreKeeper &keeper = alice->getScoreKeeper();
+	keeper.setCounting(true);
+	// Alice destroyed: 2 Swordsman (INFANTRY CAN_ATTACK) and 3 Dummy (INFANTRY) of Bob's, 4 SwordHorde (HORDE CAN_ATTACK) of the neutral player's, and
+	// 7 of a name no template has (the null template key RW 0x79E49C skips)
+	keeper.addSlaughterTransferDestroyed("Swordsman", *bob, 2);
+	keeper.addSlaughterTransferDestroyed("Dummy", *bob, 3);
+	keeper.addSlaughterTransferDestroyed("SwordHorde", *neutral, 4);
+	keeper.addSlaughterTransferDestroyed("NoSuchTemplate", *bob, 7);
+	auto kills = [&](const char *player, const char *kindOf) {
+		run(e, act("SET_PLAYER_KILLS_OF_KINDOF_TO_COUNTER", { sp(11, player), ip(27, ObjectTemplateInfoBuilder::kindOfIndex(kindOf)), sp(4, "k") }));
+		return e.counter("k").value;
+	};
+	CHECK(e.findCounter("k") == nullptr);
+	CHECK(kills("Alice", "INFANTRY") == 5);   // 2 + 3, both of Bob's map
+	CHECK(kills("Alice", "CAN_ATTACK") == 6); // 2 of Bob's map + 4 of the neutral player's: the 20 maps are summed
+	CHECK(kills("Alice", "HORDE") == 4);
+	CHECK(kills("Alice", "STRUCTURE") == 0); // none: the counter takes 0
+	CHECK(kills("Bob", "INFANTRY") == 0);    // the kills are on the killer's keeper
+	e.counter("k").value = 42;
+	CHECK(kills("<All Players>", "INFANTRY") == 42); // RW 0x6A85B6: no player for a mask of several, the counter is left alone
+	CHECK(kills("Nobody", "INFANTRY") == 42);
+	e.counter("k").value = 42;
+	run(e, act("SET_PLAYER_KILLS_OF_KINDOF_TO_COUNTER", { sp(11, "Alice"), ip(27, 100000), sp(4, "k") }));
+	CHECK(e.counter("k").value == 0); // a bit outside the mask matches no template (retail writes past its local mask there)
+	run(e, act("SET_PLAYER_KILLS_OF_KINDOF_TO_COUNTER", { sp(11, "<All Players>"), ip(27, 0), sp(4, "fresh") }));
+	CHECK(e.findCounter("fresh") == nullptr); // no player: the counter is not made either
 	CHECK(e.stats().unportedActions.empty());
 }
 

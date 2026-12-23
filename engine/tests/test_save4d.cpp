@@ -352,9 +352,9 @@ TEST_CASE("save4d economy: the terrain resource manager in retail's DoXfer layou
 	const std::uint32_t economyA = section(*a.logic, "economy");
 	const std::vector<std::uint8_t> bytes = blockBytes(*a.logic, "obfme:Economy");
 
-	// retail's layout after the settings hash and the context: version 3, the claimant count, each id / radius / visible, the region, the size, the cell
+	// retail's layout after the settings hash and the context (version 2 adds the 1-byte scaleCommandPoints flag): version 3, the claimant count, each id / radius / visible, the region, the size, the cell
 	// size, the largest radius, the cell count
-	const size_t trm = payloadOf("obfme:Economy") + 1 + 4 + 4 + 4 + 1 + 1 + 4 + 1 + 1;
+	const size_t trm = payloadOf("obfme:Economy") + 1 + 4 + 4 + 4 + 1 + 1 + 4 + 1 + 1 + 1;
 	CHECK(bytes[trm] == 3);
 	CHECK(std::vector<std::uint8_t>(bytes.begin() + (std::ptrdiff_t)trm + 1, bytes.begin() + (std::ptrdiff_t)trm + 5) == std::vector<std::uint8_t>{ 2, 0, 0, 0 });
 	const size_t grid = trm + 5 + 2 * 9 + 24;
@@ -392,6 +392,11 @@ TEST_CASE("save4d economy: the terrain resource manager in retail's DoXfer layou
 	c.logic->economy().settings().goodLimit += 1;
 	CHECK(loadError(*c.logic, { "obfme:Economy" }, bytes) ==
 		"block 'obfme:Economy': economy: the snapshot's GameData economy settings differ from this game's (another data set)");
+	// T6: Command Point Scaling mismatch is refused by name
+	EconWorld e;
+	e.logic->economy().context().scaleCommandPoints = true;
+	CHECK(loadError(*e.logic, { "obfme:Economy" }, bytes) ==
+		"block 'obfme:Economy': economy: the snapshot's game (mode 2, kind 3, command points 100%, scale command points off) is not this game's (mode 2, kind 3, command points 100%, scale command points on)");
 }
 
 TEST_CASE("save4d Create-a-Hero: the game's heroes in retail's record layout (RW 0x80B4F5, version 8) with the game's validity and flags")
@@ -543,7 +548,7 @@ TEST_CASE("save4d script engine: counters, flags, timers, the scripts' active fl
 		"block 'obfme:ScriptEngine': script engine: the snapshot's game has map scripts, this game has none");
 }
 
-TEST_CASE("save4d: the version windows of the retail record layouts: Script (1, 2), SequentialScript (1, 1), the terrain resource manager (1, 3), the "
+TEST_CASE("save4d: the version windows of the retail record layouts: Script (1, 2), SequentialScript (1, 1), the terrain resource manager (1, 4), the "
 		  "Create-a-Hero record (1, 8)")
 {
 	CHECK(CreateAHeroHero::XFER_VERSION == 8);
@@ -581,7 +586,7 @@ TEST_CASE("save4d: the version windows of the retail record layouts: Script (1, 
 	m.xfer(t);
 	std::vector<std::uint8_t> trm = t.data();
 	REQUIRE(trm[0] == 3);
-	trm[0] = 4;
+	trm[0] = 5;
 	error.clear();
 	try
 	{
@@ -592,7 +597,7 @@ TEST_CASE("save4d: the version windows of the retail record layouts: Script (1, 
 	{
 		error = e.what();
 	}
-	CHECK(error == "Don't know how to load version 4 (most recent is 3)");
+	CHECK(error == "Don't know how to load version 5 (most recent is 4)");
 }
 
 TEST_CASE("save4d T4: the registry gives the eight SAVE-4d blocks their xfer; with SAVE-4b and 4c merged (SAVE-4e) the snapshot is written")
@@ -727,7 +732,7 @@ TEST_CASE("save4d hostile streams: an oversized count, a duplicate or dangling r
 		Object *f1 = a.farmAt("Alice", 10, 10, true);
 		Object *f2 = a.farmAt("Bob", 12, 10, false);
 		const std::vector<std::uint8_t> good = blockBytes(*a.logic, "obfme:Economy");
-		const size_t trm = payloadOf("obfme:Economy") + 21;
+		const size_t trm = payloadOf("obfme:Economy") + 22; // version 2 adds the 1-byte scaleCommandPoints flag
 		const size_t grid = trm + 5 + 2 * 9 + 24;
 		REQUIRE(getU32(good, trm + 5) == f1->getID());
 		REQUIRE(getU32(good, trm + 14) == f2->getID());

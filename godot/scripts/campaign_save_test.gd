@@ -401,7 +401,7 @@ func _run_carry() -> bool:
 	if not _check(await _wait_until(func(): return flow.ended_log.size() >= 1, 400.0), "MAP GOOD Rivendell ended"):
 		return false
 	_check(String(flow.ended_log[0]).contains(" victory "), "Rivendell won: %s" % flow.ended_log[0])
-	if not _check(await _continue_score(), "the score screen's Continue ran RW 0x927EC6"):
+	if not _check(await _wait_mission_end(), "the direct post-mission transition ran RW 0x927EC6"):
 		return false
 	if not _check(await _wait_until(_menu_shown, 30.0), "CampaignMenu.apt is shown"):
 		return false

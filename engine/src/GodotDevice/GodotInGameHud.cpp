@@ -393,7 +393,6 @@ struct HudDevice : public AptNativeHook
 	void drawSelectionDecals();
 	void freeSelectionDecals();
 	// SPELL-4: the radius cursor is composited by the terrain before its baked-light split.
-	bool radiusCursorBound = false;
 	bool radiusDecalDrawn = false;
 	std::string radiusDecalError; ///< the texture of the cursor that could not be read (also in the HUD's draw errors)
 	void drawRadiusCursor();
@@ -1413,31 +1412,85 @@ void InGameHudNode::_bind_methods()
 	ClassDB::bind_method(D_METHOD("invoke_at", "path", "function", "args"), &InGameHudNode::invoke_at, DEFVAL(PackedStringArray()));
 }
 
+namespace
+{
+// radius_cursor_* are process-global RenderingServer shader parameters, so cache the last-written
+// values process-wide (not per HudDevice) to keep multiple instances coherent and avoid redundant
+// global-buffer flushes on stationary frames.
+struct RadiusCursorGlobals
+{
+	bool bound = false;
+	bool active = false;
+	RID tex;
+	Vector4 params;
+	Vector4 transform;
+	const HudDevice *owner = nullptr;
+};
+// Function-local static: godot::RID cannot be constructed at dlopen() before godot-cpp binds its interface.
+RadiusCursorGlobals &radiusCursorGlobals()
+{
+	static RadiusCursorGlobals s;
+	return s;
+}
+} // namespace
+
 void HudDevice::drawRadiusCursor()
 {
+	RadiusCursorGlobals &g = radiusCursorGlobals();
 	const RadiusCursorDecal &rc = hud->radiusCursor().decal();
 	RenderingServer *rs = RenderingServer::get_singleton();
 	radiusDecalDrawn = false;
 	radiusDecalError.clear();
 	if (!rs) return;
-	// A zero size disables sampling, including cancellation and missing textures.
-	rs->global_shader_parameter_set("radius_cursor_transform", Vector4());
-	if (!rc.visible) return;
+	auto clearActive = [&]() {
+		if (g.active)
+		{
+			rs->global_shader_parameter_set("radius_cursor_transform", Vector4());
+			g.transform = Vector4();
+			g.active = false;
+		}
+	};
+	if (!rc.visible)
+	{
+		clearActive();
+		return;
+	}
 	const bool alphaStyle = (rc.style & 0x1420u) != 0;
 	const DecalTextures *dt = unlitDecalFor(rc.texture, alphaStyle ? rc.rgb : (rc.packed & 0xFFFFFFu));
 	if (!dt)
 	{
 		radiusDecalError = "radius cursor " + rc.type + ": no texture " + rc.texture;
+		clearActive();
 		return;
 	}
 	// Godot's albedo-only Decal is invisible on the terrain's emission-based
 	// baked lighting when shadow strength is zero. Composite the same texture
 	// and opacity before that split, as the selection's merge decals do.
 	// S-4640: this remains the port's terrain projection, not retail's stencil pass.
-	rs->global_shader_parameter_set("radius_cursor_texture", dt->albedo->get_rid());
-	rs->global_shader_parameter_set("radius_cursor_params", Vector4(alphaStyle ? rc.opacity / 255.0f : 1.0f, alphaStyle ? 1.0f : 0.0f, 0.0f, 0.0f));
-	rs->global_shader_parameter_set("radius_cursor_transform", Vector4(rc.position.x, rc.position.y, rc.size, rc.angle));
-	radiusCursorBound = true;
+	// Update each global shader parameter only when changed: every terrain and
+	// opaque W3D shader references these globals, and re-writing them every frame
+	// (especially the sampler2D RID or a zero-then-set toggle) flushes global buffers.
+	const RID tex = dt->albedo->get_rid();
+	const Vector4 params(alphaStyle ? rc.opacity / 255.0f : 1.0f, alphaStyle ? 1.0f : 0.0f, 0.0f, 0.0f);
+	const Vector4 transform(rc.position.x, rc.position.y, rc.size, rc.angle);
+	if (!g.bound || tex != g.tex)
+	{
+		rs->global_shader_parameter_set("radius_cursor_texture", tex);
+		g.tex = tex;
+	}
+	if (!g.bound || params != g.params)
+	{
+		rs->global_shader_parameter_set("radius_cursor_params", params);
+		g.params = params;
+	}
+	if (!g.bound || transform != g.transform)
+	{
+		rs->global_shader_parameter_set("radius_cursor_transform", transform);
+		g.transform = transform;
+	}
+	g.bound = true;
+	g.active = rc.size > 0.0f;
+	g.owner = this;
 	radiusDecalDrawn = true;
 }
 
@@ -2011,15 +2064,16 @@ void HudDevice::freeSelectionDecals()
 		root->queue_free();
 	}
 	decalRootId = 0;
-	if (radiusCursorBound && clearGlobals)
-
+	RadiusCursorGlobals &g = radiusCursorGlobals();
+	if (g.bound && g.owner == this)
 	{
 		if (RenderingServer *rs = RenderingServer::get_singleton())
 		{
 			rs->global_shader_parameter_set("radius_cursor_transform", Vector4());
+			rs->global_shader_parameter_set("radius_cursor_params", Vector4());
 			rs->global_shader_parameter_set("radius_cursor_texture", RID());
 		}
-		radiusCursorBound = false;
+		g = RadiusCursorGlobals{};
 	}
 	radiusDecalDrawn = false;
 	mergeKey.clear();
@@ -2921,6 +2975,7 @@ Dictionary InGameHudNode::get_spellbook_state()
 		c["texture"] = toGodot(rc.texture);
 		c["style"] = (int64_t)rc.style;
 		c["size"] = rc.size;
+		c["angle"] = rc.angle;
 		c["x"] = rc.position.x;
 		c["y"] = rc.position.y;
 		c["z"] = rc.position.z;

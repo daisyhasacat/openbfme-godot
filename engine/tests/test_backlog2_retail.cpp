@@ -767,7 +767,11 @@ TEST_CASE("BACKLOG2 r1 determinism: three units on a build site: the draw assign
 	// pin: merge queue q75 (measured once on the merged tree and at each merge point; goals and positions unchanged): 0xE92F4F72 -> 0xF93A5927 at #396's
 	// merge point (GameLogicSettings::crc adds each side's AIData SideInfo gatherer counts, which retail 2.01's aidata.ini sets; #397, #398, #402, #401 and
 	// #409 keep it)
-	CHECK(a.hashes.back() == 0xF93A5927U);   // q19: BACKLOG-8 hashes the formation and march rows of AIData / GameData in GameLogicSettings::crc (unconditionally) and moves the march;
+	// pin: #569 (CREATE_REINFORCEMENT_TEAM_AT_UNIT_POSITION, RW 0x7C8657: the skirmish libraries' start teams now exist and are hashed; measured on main after #583; each cause found by running this test at every merge since 716bff11; goals and
+	// positions unchanged): 0xF93A5927 -> 0x26BDC379
+	// pin: Player::setPlayerType (RW 0x6AA450; goals and positions unchanged, measured on main d707a70c + the lane): 0x26BDC379 -> 0xA93DFA0F: a computer
+	// side without a skirmish AI gets a plain AIPlayer, whose ctor clears Player + 0x358 (RW 0x8F7FB5); the hashed flag is all that moves (with the flag hashed as true the old value holds)
+	CHECK(a.hashes.back() == 0xA93DFA0FU);   // q19: BACKLOG-8 hashes the formation and march rows of AIData / GameData in GameLogicSettings::crc (unconditionally) and moves the march;
 	                                         // re-measured on the merged tree (a CI host); was 0x78A9CB12 (q18: DEVPORT-3C castle keep gate / Horde removal record, before 0x2BD4804B); goals and positions unchanged
 	// every unit left the spot it stood on
 	CHECK(a.positions[0] != a.goals[0]);
@@ -947,4 +951,62 @@ TEST_CASE("BACKLOG2 r1 S-951: the camp flag's Construct Camp button is cannot-af
 	CHECK(keeps == 1);
 	b = h.button(flag->getID(), "Command_UnpackCamp");
 	CHECK(b == nullptr); // a hidden button is not listed (ControlBar::update)
+}
+
+TEST_CASE("BACKLOG2 S-951 / MOD-COMPAT row 9: an explicit unpack's stored price and template are in the snapshot: loaded back after the farm rose, the plot "
+		  "holds them again and the game hashes as at the save (CastleBehavior xfer version 3)")
+{
+	OPENBFME_REQUIRE_START(s);
+	CampGame c(*s);
+	GameLogic &logic = *c.logic;
+	Object *flag = c.capturedFlag("EconomyPlotFlag", { 1500.0f, 1500.0f, 0.0f });
+	const ObjectID flagId = flag->getID();
+	const ThingTemplate *farm = logic.things().findTemplate("RohanFarmMultiplayer");
+	REQUIRE(farm);
+	c.setMoney(5000);
+	const int price = BuildAssistant::calcCostToBuild(*farm, c.men, nullptr, -1);
+	GameMessage m(MSG_CASTLE_UNPACK_EXPLICIT_OBJECT, c.pi);
+	m.appendIntegerArgument((int)farm->getTemplateID());
+	c.live->dispatch().dispatch(m);
+	CastleBehavior *cb = dynamic_cast<CastleBehavior *>(flag->findModule("CastleBehavior"));
+	REQUIRE(cb);
+	REQUIRE(cb->storedPrice() == (float)price);
+	REQUIRE(cb->explicitTemplateName() == "RohanFarmMultiplayer");
+	std::string error;
+	std::vector<std::uint8_t> snapshot;
+	REQUIRE_MESSAGE(logic.saveSnapshot(snapshot, &error), error);
+	const std::uint32_t saved = logic.computeStateHash();
+	for (int i = 0; i < 5 && cb->state() == CastleBehavior::STATE_PACKED; ++i)
+	{
+		logic.runLogicFrame();
+	}
+	REQUIRE(cb->explicitTemplateName().empty()); // the farm rose: the plot's template emptied (RW 0x79BEAC .. 0x79BED9)
+	REQUIRE_MESSAGE(c.live->loadSnapshot(snapshot, &error), error);
+	Object *loaded = logic.findObjectByID(flagId);
+	REQUIRE(loaded);
+	cb = dynamic_cast<CastleBehavior *>(loaded->findModule("CastleBehavior"));
+	REQUIRE(cb);
+	CHECK(cb->storedPrice() == (float)price);
+	CHECK(cb->explicitTemplateName() == "RohanFarmMultiplayer");
+	CHECK(logic.computeStateHash() == saved);
+	// SAVES.md rule 7: the loaded game saves the same bytes again
+	std::vector<std::uint8_t> again;
+	REQUIRE_MESSAGE(logic.saveSnapshot(again, &error), error);
+	CHECK(again == snapshot);
+	// a template the game does not know is refused by its name (the name's last letter changed, same length). The castle's field is found by what xfer
+	// writes in front of it: the stored price (real) and the string's length byte; the name alone is in the stream more than once
+	const std::string name = "RohanFarmMultiplayer";
+	const float storedPrice = (float)price;
+	std::vector<std::uint8_t> needle(sizeof storedPrice);
+	std::memcpy(needle.data(), &storedPrice, sizeof storedPrice);
+	needle.push_back((std::uint8_t)name.size());
+	needle.insert(needle.end(), name.begin(), name.end());
+	std::vector<std::uint8_t> unknown = snapshot;
+	auto at = std::search(unknown.begin(), unknown.end(), needle.begin(), needle.end());
+	REQUIRE(at != unknown.end());
+	REQUIRE(std::search(at + 1, unknown.end(), needle.begin(), needle.end()) == unknown.end()); // one paid plot
+	*(at + (std::ptrdiff_t)needle.size() - 1) = (std::uint8_t)'Q';
+	error.clear();
+	CHECK_FALSE(c.live->loadSnapshot(unknown, &error));
+	CHECK_MESSAGE(error.find("unpacks the unknown template 'RohanFarmMultiplayeQ'") != std::string::npos, error);
 }

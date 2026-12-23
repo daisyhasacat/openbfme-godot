@@ -8,50 +8,57 @@ BFME2 1.06 and RotWK 2.01. BFME2 is the base and RotWK is BFME2 plus its
 differences. Source priority is per edition: that edition's own binary first
 (the clean BFME2 1.06 `game.dat`, md5 `34391b253b0ee12d6cec1178f46d3bf9`, for
 BFME2; the RotWK 2.01 `game.dat` for RotWK, rule 9), then that edition's
-decomp (Open-BFME-2 for BFME2; none yet for RotWK), then the other edition.
+decomp (`Open-BFME/BFME2-Rebuild`, formerly `Open-BFME-2`, for BFME2; none yet for RotWK), then the other edition.
 Until the BFME2 edition is switched on, every game runs RotWK's rules.
-BFME1 keeps its current mode (RotWK's rules on BFME1 data, S-5017). The
-contributor rules for editions are in `AGENTS.md`; the measured size of the
-work is in `docs/EDITIONS.md`.
+BFME1 is frozen in maintenance-only experimental mode (RotWK's rules on BFME1
+data, `S-5017`; see `docs/BFME1.md#scope--maintenance-freeze`). The contributor
+rules for editions are in `AGENTS.md`; the measured size of the work is in
+`docs/EDITIONS.md`.
 
-## Two profiles, designed in from the start
+## Two modes: Original vs. Enhanced
 
-This is the target contract, not a claim of retail compatibility today.
-The current runtime selects **Faithful** or **Uber** execution; neither name
-establishes the retail replay or cross-play gates below. OpenBFME's native
-saves and replays carry its own engine/data/profile identity, not retail formats.
+This is the target architecture, not a claim of retail binary cross-play today.
+In the current codebase, `SimulationProfile` still uses the names **Faithful**
+(Original; currently serialized as `"profile enhanced"` in `ProfileIdentity`)
+and **Uber** (the parallel-simulation foundation of Enhanced,
+[docs/UBER.md](UBER.md), serialized as `"profile uber"`), and neither yet
+satisfies the retail replay or cross-play gates below. OpenBFME's native saves
+and replays carry its own engine/data/profile identity, not retail formats.
 
-| | Retail-compatible | Enhanced |
+| | Original *(default)* | Enhanced *(opt-in)* |
 |---|---|---|
-| Rules | exact 2.01 behaviour | 2.01 plus named fixes and improvements |
-| Logic rate | 5 frames/s | 5 frames/s (another rate would be a separate, later profile) |
-| Numerics | reproduces retail results (see rule 3) | native |
-| Replays | plays retail .BfME2Replay files | own replays |
-| Multiplayer | goal: join retail 2.01 LAN games (gates below) | OpenBFME players only |
-| Mods | retail `-mod` semantics | same |
+| Rules & logic | exact RotWK 2.01 / BFME2 1.06 retail behaviour | beyond retail: improved pathing, unit responsiveness, AI, mechanics fixes, and parallel/GPU-offloaded simulation |
+| Logic rate | 5 frames/s (retail rate) | 5 frames/s today; free to evolve as a pinned Enhanced profile feature |
+| Numerics | reproduces retail results (see rule 3) | deterministic OpenBFME `SimMath.h` across OSes and thread counts |
+| Replays | goal: play retail `.BfME2Replay` files | Enhanced-only OpenBFME replays |
+| Multiplayer | goal: join retail LAN games (gates below) | Enhanced players only (never mixed with Original) |
+| Mods | strict retail `-mod` semantics | compatible mods where feasible |
+| Rendering & visuals | modern high-FPS rendering, upscaling, and client-side visual upgrades (`Look: Enhanced`, future RT/GI) work here too because rendering never mutates simulation state | full modern rendering stack pushing maximum hardware ceilings |
 
 - **A profile has an immutable internal identifier.** It covers engine
   features, the numeric mode and the effective mounted data: archive hashes,
   the contents of every directory mod, and the final mount order and
   precedence.
-  - **Retail-compatible profile:** retail formats are never changed. Replays,
-    saves and the network handshake carry only what retail carries (INI
+  - **Original (retail-compatible target):** retail formats are never changed.
+    Replays, saves and the network handshake carry only what retail carries (INI
     checksum, map CRC, options string, and so on). Identity is derived from
     that verified retail metadata. Extra OpenBFME metadata, if any, lives in a
     separate sidecar file next to the replay or save, never inside the retail
     format.
-  - **Enhanced profile:** our own formats carry the identifier directly, and
+  - **Enhanced mode:** our own formats carry the identifier directly, and
     peers with different identifiers refuse to play.
 - **Rendering runs at any frame rate and interpolates between logic frames.**
   It can never change authoritative state or consume simulation RNG, and the
-  logic frame order is independent of render rate.
+  logic frame order is independent of render rate — which is why modern
+  graphics, upscaling, and rendering performance work can serve both Original
+  and Enhanced players.
 
 ## Standing engineering rules
 
 1. **Port, don't invent. Sources, in priority order:**
    1. the target binary (a verified clean RotWK 2.01 engine, see rule 9);
-   2. Open-BFME-2 matching C++ (BFME2 1.06);
-   3. Open-BFME-1 matching C++ (BFME1);
+   2. `Open-BFME/BFME2-Rebuild` (formerly `Open-BFME-2`) matching C++ (BFME2 1.06);
+   3. `Open-BFME/Open-BFME-1` matching C++ (BFME1);
    4. Zero Hour source.
 
    A lower source never overrides an established BFME/RotWK difference. A ZH
@@ -215,7 +222,7 @@ against both parents, so a merge that takes one parent's pin is not flagged.
 Reviewers still judge whether the reason fits the code change (`REVIEW.md`,
 rule 3).
 
-## Roles
+## Review and contribution workflow
 
-Opus plans and orchestrates, Sonnet implements, Sol 6.1 reviews every lane
-before it is merged.
+Pull requests follow `CONTRIBUTING.md` and `REVIEW.md`, with automated review
+from Círdan (`docs/CIRDAN.md`) and maintainer approval before merge.

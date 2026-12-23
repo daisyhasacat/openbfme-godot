@@ -186,6 +186,36 @@ def test_environment_is_refused_in_every_other_workflow(path):
     assert not any("deployment environment" in p for p in public_workflows.workflow_problems(PATH, TEXT))
 
 
+@pytest.mark.parametrize("job_marker", [
+    "  plan:\n",
+    "  package:\n",
+    "  sign:\n",
+    "  sign-stable:\n",
+])
+@pytest.mark.parametrize("bad_line", [
+    "runs-on: blacksmith-6vcpu-macos-15",
+    '"runs-on": blacksmith-6vcpu-macos-15',
+    "runs-on: [blacksmith-6vcpu-macos-15]",
+])
+def test_blacksmith_runner_is_refused_in_release_workflow(job_marker, bad_line):
+    assert job_marker in TEXT
+    idx = TEXT.index(job_marker)
+    end = TEXT.index("runs-on: ubuntu-24.04", idx)
+    mut = TEXT[:end] + bad_line + TEXT[end + len("runs-on: ubuntu-24.04"):]
+    probs = public_workflows.workflow_problems(PATH, mut)
+    assert any("outside approved macOS jobs" in p for p in probs), probs
+
+
+@pytest.mark.parametrize("job_marker", ["  linux:\n", "  windows:\n"])
+def test_blacksmith_runner_is_refused_in_non_macos_release_package_jobs(job_marker):
+    assert job_marker in PKG_TEXT
+    idx = PKG_TEXT.index(job_marker)
+    end = PKG_TEXT.index("runs-on: ubuntu-24.04", idx)
+    mut = PKG_TEXT[:end] + "runs-on: blacksmith-6vcpu-macos-15" + PKG_TEXT[end + len("runs-on: ubuntu-24.04"):]
+    probs = public_workflows.workflow_problems(PKG_PATH, mut)
+    assert any("outside approved macOS jobs" in p for p in probs), probs
+
+
 def test_the_workflow_has_no_kind_and_no_cloud_credential():
     import yaml
     doc = yaml.safe_load(TEXT)
@@ -509,7 +539,7 @@ STAG = "v0.4.18"
 SLIST = ((STABLE, "stable-2026"),)
 
 
-def env_record(reviewers=("Ancalgonn",), prevent=True, bypass=False, branches=(("main", "branch"),), rules=(), dbp=None) -> dict:
+def env_record(reviewers=("admiraly",), prevent=True, bypass=False, branches=(("main", "branch"),), rules=(), dbp=None) -> dict:
     """the stand-in GitHub's record of the environment stable-signing (stable_environment.py check reads it)"""
     return {"record": {"name": "stable-signing", "can_admins_bypass": bypass,
                        "deployment_branch_policy": dbp or {"protected_branches": False, "custom_branch_policies": True},
@@ -534,7 +564,7 @@ def srepo(repo, monkeypatch):
     pub.release("v0.4.14", t1)
     h = commit_lists(d, "stable head", nlist(NIGHTLY), STAG, stable=SLIST)
     set_gh(pub, environments={"stable-signing": env_record()}, approvals={"4242": [
-        {"state": "approved", "comment": "ok", "environments": [{"name": "stable-signing"}], "user": {"login": "Ancalgonn"}}]})
+        {"state": "approved", "comment": "ok", "environments": [{"name": "stable-signing"}], "user": {"login": "admiraly"}}]})
     for k, v in {"GITHUB_SHA": h, "IN_TAG": STAG, "IN_COMMIT": h, "GITHUB_TRIGGERING_ACTOR": "release-bot", "GITHUB_RUN_ID": "4242"}.items():
         monkeypatch.setenv(k, v)
     return {**repo, "t": t1, "h": h}
@@ -555,8 +585,8 @@ def test_plan_accepts_a_stable_release_and_names_its_kind(srepo, capsys, monkeyp
 @pytest.mark.parametrize("change,why", [
     ({"bypass": True}, "administrators can bypass"),
     ({"prevent": False}, "'Prevent self-review' is off"),
-    ({"reviewers": ("someone",)}, "the required reviewers are ['someone'], not ['Ancalgonn']"),
-    ({"reviewers": ("Ancalgonn", "release-bot")}, "the required reviewers are"),
+    ({"reviewers": ("someone",)}, "the required reviewers are ['someone'], not ['admiraly']"),
+    ({"reviewers": ("admiraly", "release-bot")}, "the required reviewers are"),
     ({"reviewers": ()}, "the required reviewers are [], not"),
     ({"branches": (("main", "branch"), ("dev", "branch"))}, "not exactly the branch main"),
     ({"branches": (("main", "tag"),)}, "not exactly the branch main"),
@@ -583,8 +613,8 @@ def test_plan_refuses_a_team_reviewer_and_a_read_failure(srepo, capsys, monkeypa
     assert rc == 1 and "environments/stable-signing failed" in out, out
 
 
-@pytest.mark.parametrize("actor,why", [("Ancalgonn", "is a required reviewer of stable-signing"),
-                                       ("ancalgonn", "is a required reviewer of stable-signing"),
+@pytest.mark.parametrize("actor,why", [("admiraly", "is a required reviewer of stable-signing"),
+                                       ("ADMIRALY", "is a required reviewer of stable-signing"),
                                        ("", "is not a GitHub login")])
 def test_plan_refuses_a_stable_release_the_dispatcher_could_approve(srepo, capsys, monkeypatch, actor, why):
     """the self-approval loophole: the account that started the run must not be a reviewer (its token could approve the run)"""
@@ -1114,9 +1144,9 @@ def test_sign_refuses_any_stable_key_but_the_stable_actions_key(ssigning, capsys
 @pytest.mark.parametrize("approvals,why", [
     ([], "no configured reviewer approved stable-signing"),
     ([{"state": "approved", "environments": [{"name": "stable-signing"}], "user": {"login": "someone"}}], "no configured reviewer approved"),
-    ([{"state": "approved", "environments": [{"name": "nightly-signing"}], "user": {"login": "Ancalgonn"}}], "no configured reviewer approved"),
-    ([{"state": "approved", "environments": [{"name": "stable-signing"}], "user": {"login": "Ancalgonn"}},
-      {"state": "rejected", "environments": [{"name": "stable-signing"}], "user": {"login": "Ancalgonn"}}], "is not an approval"),
+    ([{"state": "approved", "environments": [{"name": "nightly-signing"}], "user": {"login": "admiraly"}}], "no configured reviewer approved"),
+    ([{"state": "approved", "environments": [{"name": "stable-signing"}], "user": {"login": "admiraly"}},
+      {"state": "rejected", "environments": [{"name": "stable-signing"}], "user": {"login": "admiraly"}}], "is not an approval"),
 ])
 def test_sign_refuses_a_stable_release_the_owner_did_not_approve(ssigning, capsys, approvals, why):
     set_gh(ssigning.pub, approvals={"4242": approvals})
@@ -1126,7 +1156,7 @@ def test_sign_refuses_a_stable_release_the_owner_did_not_approve(ssigning, capsy
 
 
 def test_sign_refuses_a_self_approved_or_reviewer_started_stable_run(ssigning, capsys, monkeypatch):
-    monkeypatch.setenv("GITHUB_TRIGGERING_ACTOR", "Ancalgonn")     # the owner's own token started the run, and approved it
+    monkeypatch.setenv("GITHUB_TRIGGERING_ACTOR", "admiraly")     # the owner's own token started the run, and approved it
     assert ssign(ssigning) == 1
     assert "is a required reviewer of stable-signing" in capsys.readouterr().err
     assert not ssigning.tools()
@@ -1590,7 +1620,7 @@ def test_a_stable_release_on_actions_stops_before_any_push(actions_world, setup,
     env = {}
     s = w.gh_data()
     if setup == "dispatcher-is-reviewer":
-        env["FAKE_GH_USER"] = "Ancalgonn"
+        env["FAKE_GH_USER"] = "admiraly"
     elif setup == "no-environment":
         s["environments"] = {}
     elif setup == "admins-bypass":

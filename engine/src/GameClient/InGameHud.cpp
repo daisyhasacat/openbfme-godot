@@ -93,6 +93,7 @@ InGameHud::InGameHud(Config config)
 	});
 	// lane OWNERFIX-1 r2: InGameUI's setRadiusCursorNone (the disable edge, RW 0x69B632): the aiming circle goes in that call, the pointer back to the arrow
 	m_input->ui().setRadiusCursorNoneHook([this]() {
+		m_radiusPickCache.valid = false;
 		m_radiusCursor.clear();
 		m_targetingCursor = false;
 		m_input->ui().hintCursor(MouseCursorName::Arrow);
@@ -1081,6 +1082,7 @@ void InGameHud::updateRadiusCursor()
 	// command can show it again when input is enabled.
 	if (!command || !power || !source || !local || !m_input->ui().getInputEnabled())
 	{
+		m_radiusPickCache.valid = false;
 		if (m_radiusCursor.active() || m_targetingCursor)
 		{
 			m_radiusCursor.clear();
@@ -1098,6 +1100,45 @@ void InGameHud::updateRadiusCursor()
 		}
 		return unported ? InGameSpellBookModel::Target::UNPORTED : InGameSpellBookModel::Target::INVALID;
 	};
+	auto pickAndVerdict = [&](bool &outHit, Coord3D &outAt, InGameSpellBookModel::Target &outVerdict) {
+		Coord3D origin{}, dir{};
+		const bool hasRay = m_config.view.screenToRay(ICoord2D{ m_pointerX, m_pointerY }, origin, dir);
+		const unsigned frame = logic.getFrame();
+		const bool spellReady = spell ? spell->ready : false;
+		const ObjectID sourceId = source->getID();
+		const bool isSpell = spell != nullptr;
+		const RadiusPickCache &c = m_radiusPickCache;
+		if (hasRay && c.valid && c.logic == &logic && c.spell == isSpell && c.spellReady == spellReady && c.source == sourceId
+			&& c.power == power && c.options == command->m_options && c.frame == frame
+			&& c.pointerX == m_pointerX && c.pointerY == m_pointerY
+			&& c.rayOrigin.x == origin.x && c.rayOrigin.y == origin.y && c.rayOrigin.z == origin.z
+			&& c.rayDir.x == dir.x && c.rayDir.y == dir.y && c.rayDir.z == dir.z)
+		{
+			outHit = c.hit;
+			outAt = c.at;
+			outVerdict = c.verdict;
+			return;
+		}
+		Coord3D w{};
+		outHit = hasRay && TacticalView::rayToTerrain(origin, dir, logic, w);
+		outAt = outHit ? w : Coord3D{};
+		outVerdict = outHit ? verdictAt(w) : InGameSpellBookModel::Target::INVALID;
+		m_radiusPickCache.valid = hasRay;
+		m_radiusPickCache.hit = outHit;
+		m_radiusPickCache.spell = isSpell;
+		m_radiusPickCache.spellReady = spellReady;
+		m_radiusPickCache.logic = &logic;
+		m_radiusPickCache.source = sourceId;
+		m_radiusPickCache.power = power;
+		m_radiusPickCache.options = command->m_options;
+		m_radiusPickCache.frame = frame;
+		m_radiusPickCache.pointerX = m_pointerX;
+		m_radiusPickCache.pointerY = m_pointerY;
+		m_radiusPickCache.rayOrigin = origin;
+		m_radiusPickCache.rayDir = dir;
+		m_radiusPickCache.at = outAt;
+		m_radiusPickCache.verdict = outVerdict;
+	};
 	m_targetingCursor = true;
 	if (command->m_radiusCursor.empty())
 	{
@@ -1106,10 +1147,13 @@ void InGameHud::updateRadiusCursor()
 		m_radiusCursor.clear();
 		if (m_pointerSeen && !isOverGui(m_pointerX, m_pointerY))
 		{
-			Coord3D w;
-			if (m_config.view.screenToTerrain(ICoord2D{ m_pointerX, m_pointerY }, logic, w))
+			bool hit = false;
+			Coord3D w{};
+			InGameSpellBookModel::Target verdict = InGameSpellBookModel::Target::INVALID;
+			pickAndVerdict(hit, w, verdict);
+			if (hit)
 			{
-				const std::string &name = verdictAt(w) != InGameSpellBookModel::Target::INVALID ? command->m_cursorName : command->m_invalidCursorName;
+				const std::string &name = verdict != InGameSpellBookModel::Target::INVALID ? command->m_cursorName : command->m_invalidCursorName;
 				m_input->ui().hintCursor(name.empty() ? std::string(MouseCursorName::Target) : name);
 			}
 		}
@@ -1120,11 +1164,13 @@ void InGameHud::updateRadiusCursor()
 	bool hinted = false;
 	if (m_pointerSeen && !isOverGui(m_pointerX, m_pointerY))
 	{
-		Coord3D w;
-		if (m_config.view.screenToTerrain(ICoord2D{ m_pointerX, m_pointerY }, logic, w))
+		bool hit = false;
+		Coord3D w{};
+		InGameSpellBookModel::Target verdict = InGameSpellBookModel::Target::INVALID;
+		pickAndVerdict(hit, w, verdict);
+		if (hit)
 		{
 			at = w;
-			const auto verdict = verdictAt(w);
 			valid = verdict != InGameSpellBookModel::Target::INVALID;
 			hinted = true;
 			if (verdict == InGameSpellBookModel::Target::UNPORTED && m_cursorStopPowers.insert(power->getName()).second)
@@ -1367,18 +1413,14 @@ bool InGameHud::radarSquare(float out[4])
 	{
 		return false;
 	}
-	AptRenderList list;
-	m_wm->apt().buildRenderList(list);
-	const AptRenderCommand *clip = nullptr;
-	for (const AptRenderCommand &c : list.commands)
+	const std::uint64_t epoch = m_wm->apt().visualEpoch();
+	if (!m_radarClipCached || m_radarClipEpoch != epoch)
 	{
-		if (c.kind == AptRenderCommand::Kind::Placeholder && c.nativeTag && c.symbolName == "AptPalantir::RenderRadar")
-		{
-			clip = &c;
-			break;
-		}
+		m_radarClipFound = m_wm->apt().findNativePlaceholder("AptPalantir::RenderRadar", m_radarClipMatrix, m_radarClipBounds);
+		m_radarClipEpoch = epoch;
+		m_radarClipCached = true;
 	}
-	if (!clip)
+	if (!m_radarClipFound)
 	{
 		return false;
 	}
@@ -1386,13 +1428,13 @@ bool InGameHud::radarSquare(float out[4])
 	m.windowW = (float)m_windowW;
 	m.windowH = (float)m_windowH;
 	float lo[2] = { 1e9f, 1e9f }, hi[2] = { -1e9f, -1e9f };
-	const float xs[2] = { clip->bounds[0], clip->bounds[2] }, ys[2] = { clip->bounds[1], clip->bounds[3] };
+	const float xs[2] = { m_radarClipBounds[0], m_radarClipBounds[2] }, ys[2] = { m_radarClipBounds[1], m_radarClipBounds[3] };
 	for (int i = 0; i < 2; ++i)
 	{
 		for (int j = 0; j < 2; ++j)
 		{
 			float sx, sy, wx, wy;
-			clip->matrix.apply(xs[i], ys[j], sx, sy);
+			m_radarClipMatrix.apply(xs[i], ys[j], sx, sy);
 			m.stageToWindow(sx, sy, wx, wy);
 			lo[0] = std::min(lo[0], wx);
 			lo[1] = std::min(lo[1], wy);

@@ -109,10 +109,10 @@ size_t callsAt(GameLogic &logic, const char *file, int line)
 	return n;
 }
 
-// the button of `name` in the object's command set (slots 0 .. 32)
-bool objectOffers(const Object &obj, const std::string &buttonName)
+// the button of `name` in the command set `setName` (slots 0 .. 32)
+bool setOffers(const std::string &setName, const std::string &buttonName)
 {
-	const CommandSet *set = TheCommandStore ? TheCommandStore->findCommandSet(obj.getCommandSetName()) : nullptr;
+	const CommandSet *set = TheCommandStore ? TheCommandStore->findCommandSet(setName) : nullptr;
 	for (int i = 0; set && i < CommandSet::MAX_BUTTONS; ++i)
 	{
 		const CommandButton *b = set->getCommandButton(i);
@@ -122,6 +122,15 @@ bool objectOffers(const Object &obj, const std::string &buttonName)
 		}
 	}
 	return false;
+}
+
+// the button is one of the object's command set now, or of the one its template gives it. The record is made once, when the unit registers (RW 0x9A155C), and
+// keeps its button; a later switch of the set (Rohirrim taking up their bows: RohirrimHordeBowCommandSet) does not touch it
+bool objectOffers(const Object &obj, const std::string &buttonName)
+{
+	const FieldValue *v = obj.getTemplate()->findField("CommandSet");
+	const std::string *own = v ? std::get_if<std::string>(v) : nullptr;
+	return setOffers(obj.getCommandSetName(), buttonName) || (own && setOffers(*own, buttonName));
 }
 } // namespace
 
@@ -156,7 +165,7 @@ TEST_CASE("ai5 unit upgrader: every army unit's upgrade buttons become requests 
 				{
 					CHECK(r->upgrade);
 					CHECK_FALSE(r->expansion);
-					// the record's button is one of its object's command set, its name the button's upgrade (RW 0x9A155C)
+					// the record's button is one of its object's command sets, its name the button's upgrade (RW 0x9A155C)
 					const Object *obj = logic.findObjectByID(r->producer);
 					if (obj)
 					{
@@ -495,9 +504,9 @@ TEST_CASE("ai5 money saver: every 2 seconds the reserve target is max(hero cost,
 			rec.setReserve(0);
 			player.getMoney()->withdraw(player.getMoney()->countMoney(), false);
 			player.getMoney()->deposit(1000, false);
-			const std::uint32_t heroCost = (std::uint32_t)ai.build.units.heroCost;
-			const std::uint32_t cap = (std::uint32_t)(d * 5000);
-			const std::uint32_t target = heroCost <= cap ? cap : heroCost;
+			const int heroCost = ai.build.units.heroCost;
+			const int cap = d * 5000;
+			const std::uint32_t target = (std::uint32_t)(heroCost > cap ? heroCost : cap);
 			const bool economy = rec.economy().size() > 2u;
 			const float v = SimMath::mulf32(1000.0f, SimMath::divf32(ai.army->percentToSave[ai.build.phase], (float)(3 - d)));
 			const std::uint32_t amount = (1.0f < v && economy) ? SimMath::ftol2Low32((double)v) : 0u;

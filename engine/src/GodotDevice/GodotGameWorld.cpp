@@ -328,8 +328,6 @@ void GameWorld::_bind_methods()
 	ClassDB::bind_method(D_METHOD("get_end_game_state"), &GameWorld::get_end_game_state); // lane END-1
 	ClassDB::bind_method(D_METHOD("take_end_game_requests"), &GameWorld::take_end_game_requests);
 	ClassDB::bind_method(D_METHOD("set_asset_packs_used", "used"), &GameWorld::set_asset_packs_used); // lane SDK-1b
-	ClassDB::bind_method(D_METHOD("take_sdk_banners"), &GameWorld::take_sdk_banners); // lane SDK-2
-	ClassDB::bind_method(D_METHOD("take_sdk_reports"), &GameWorld::take_sdk_reports); // lane SDK-2
 	ClassDB::bind_method(D_METHOD("clear_game_data", "show_score_screen"), &GameWorld::clear_game_data);
 	ClassDB::bind_method(D_METHOD("get_quit_menu_context"), &GameWorld::get_quit_menu_context); // lane END-2
 	ClassDB::bind_method(D_METHOD("get_player_status_state"), &GameWorld::get_player_status_state); // lane HUD-5
@@ -8750,6 +8748,13 @@ Dictionary GameWorld::clear_game_data(bool show_score_screen)
 		}
 		const std::vector<int> disconnected = m_netSession ? m_netSession->disconnectedPlayerIndices() : std::vector<int>(); // RW 0x90313E
 		m_scoreScreen = ScoreScreenData::build(logic, type, slotPlayers, disconnected);
+		m_scoreScreen.replayPlayback = m_replayPlayback != nullptr;
+		if (type == 2 && m_saveLoad && m_saveLoad->state() == CommandLogLoad::State::Ready && m_pendingSave &&
+			m_pendingSave->header.savePoint == 0 && m_start && !m_start->observer)
+		{
+			m_scoreScreen.loadedSkirmishHonors =
+				SkirmishHonorsGame::fromStart(m_start->message.game, m_start->localSlot, m_start->mapPlayerCount);
+		}
 		// lane PLATFORMICON-1: each human's system, from the network game's start (display data; none in single player)
 		if (m_netStarted && m_netSession)
 		{
@@ -10162,32 +10167,6 @@ void GameWorld::rebuildPackAssets()
 	{
 		m_fxPlayer->clearTextureCache();
 	}
-}
-
-PackedStringArray GameWorld::take_sdk_banners()
-{
-	PackedStringArray out;
-	if (m_game)
-	{
-		for (const std::string &b : m_game->takeSdkBanners())
-		{
-			out.push_back(String::utf8(b.c_str()));
-		}
-	}
-	return out;
-}
-
-PackedStringArray GameWorld::take_sdk_reports()
-{
-	PackedStringArray out;
-	if (m_game)
-	{
-		for (const std::string &r : m_game->takeSdkReports())
-		{
-			out.push_back(String::utf8(r.c_str()));
-		}
-	}
-	return out;
 }
 
 } // namespace godot

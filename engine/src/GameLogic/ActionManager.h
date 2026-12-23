@@ -98,7 +98,7 @@ enum EnterMessage
 EnterMessage getEnterMessage(const Object &target, const std::vector<const Object *> &selection);
 
 // tests: the final test of RW 0x82E913 for a power type (0 no, 1 shroud CLEAR, 2 yes, 3 not SHROUDED, 4 the cliff grid 0x48 .. 0x4A, 5 the range 0x92, 6 the
-// unported 0x27 / 0x57, 7 the plane grid 0x59 / 0x68, 8 the army test 0x63) and whether RW 0x82D6B1 accepts a targetless type
+// unported 0x27, 7 the plane grid 0x59 / 0x68, 8 the army test 0x63, 9 Rebuild 0x57) and whether RW 0x82D6B1 accepts a targetless type
 int finalTestKind(int type);
 bool targetlessTypeAccepted(int type);
 
@@ -113,6 +113,8 @@ struct Stats
 Stats &stats();
 // a FIRE_WEAPON button's unported readiness (CommandButton::isReady RW 0x75CC3E, NAMED_USE_COMMANDBUTTON_ON_NEAREST_KINDOF): counted and S-1871 noted
 void noteFireWeaponButton(Object &obj);
+// RW 0x68DF46 (Object + 0x3C0, RW 0x68CEFE): the object has a special power of `type` (see ActionManager.cpp)
+bool objectHasSpecialPowerOfType(const Object &obj, int type);
 std::vector<std::string> stopLines();
 // lane COMBINE-1: RW 0x82C254 canCombine(a, b, source) (GameLogic/AI/AICombineState.cpp): the source is not read; a and b given, their hordes (RW 0x693A1A(0))
 // differ; with a horde for a only, a's horde contain answers HordeContain::canCombineWith (slot 0x70, RW 0x871D41) for b, else b's horde contain for a

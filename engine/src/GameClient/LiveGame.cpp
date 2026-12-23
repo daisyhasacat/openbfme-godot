@@ -7,7 +7,6 @@
 #include "Common/BfmeGame.h"
 #include "GameLogic/ScriptEngine/BfmeLuaActions.h"
 #include "GameClient/LinearCampaign.h"
-#include "GameLogic/Sdk/SdkScriptHost.h"
 
 #include "GameClient/FrameCensus.h"
 #include "Common/GameState.h"
@@ -93,7 +92,6 @@ LiveGame::~LiveGame()
 	{
 		m_scripting->detach(); // while the logic is alive
 	}
-	m_sdkScripts.reset(); // lane SDK-2: its listeners leave the logic first
 	if (m_logic)
 	{
 		m_logic->reset(); // the objects go first (their drawables are dropped through the hooks), then the manager
@@ -368,6 +366,7 @@ bool LiveGame::load(const Options &options, std::string *error)
 	{
 		m_logic->economy().context().lobbyCommandPointPercent = gameRules[RULE_COMMAND_POINT_FACTOR];
 	}
+	m_logic->economy().context().scaleCommandPoints = options.start && options.start->message.game.scaleCommandPoints;
 	// lane RULES-1: the rules the logic reads later (the "ringheroes" game mode, RW 0x7E9E83) and OpenBFME's Legendary Heroes factor (Object::friend_initObject
 	// scales every hero made from here on, the map's own heroes and the starting bases' included)
 	// lane GAMEMODES-1: TheGameInfo->isSandbox() (vslot 0x50, RW 0x800C8F) for the logic's readers (VictoryConditions RW 0x808C5B / 0x809034): the lobby's
@@ -471,11 +470,12 @@ bool LiveGame::load(const Options &options, std::string *error)
 	m_shroud = std::make_unique<ShroudManager>(*m_logic);
 	m_shroud->init(m_vision.partitionCellSize, m_vision.unlookPersistFrames);
 	m_logic->taint().init(m_vision.partitionCellSize); // lane TAINTAREA-1: GameLogic::init RW 0x62CFEF (the same GameData cell size, RW 0xAD5660)
+	m_logic->setPartitionCellSize(m_vision.partitionCellSize); // MAP_SWITCH_BORDER: the resource grid's cell size at a switch (GlobalData + 0xD4, RW 0x680E9B)
 	m_shroud->setDisplayLevels(m_vision.clearAlpha, m_vision.fogAlpha, m_vision.shroudAlpha);
 	m_shroud->setDisplayed(options.start != nullptr || options.campaign); // playable single-player maps retain unexplored shroud; bare viewers opt out
 	{
 		float maxX = 0.0f, maxY = 0.0f;
-		if (!m_terrain.getExtent(0, maxX, maxY))
+		if (!m_logic->getActiveExtent(maxX, maxY)) // vslot 0x20 (RW 0x62FC78): a new map's active boundary is 0 (RW 0x4629AA)
 		{
 			if (error)
 			{
@@ -561,17 +561,6 @@ bool LiveGame::load(const Options &options, std::string *error)
 	m_scripting = std::make_unique<LiveScripting>(*m_logic, m_fs, m_world.nameKeys());
 	if (!m_scripting->start(MapClassification::mapDirectory(lowerName), error))
 	{
-		return false;
-	}
-	// lane SDK-2: the -mod folder's sim Luau scripts (GameLogic/Sdk/SdkScriptHost.h); a broken manifest or script stops the start
-	m_sdkScripts = std::make_unique<SdkScriptHost>(*m_logic);
-	std::string sdkError;
-	if (!m_sdkScripts->start(m_fs.modLooseLayer(), sdkError))
-	{
-		if (error)
-		{
-			*error = sdkError;
-		}
 		return false;
 	}
 
@@ -1785,14 +1774,4 @@ bool LiveGame::observeNextPlayer(bool forward)
 	m_shroud->refreshLocalPlayer();
 	m_shroudChanged = true;
 	return true;
-}
-
-std::vector<std::string> LiveGame::takeSdkBanners()
-{
-	return m_sdkScripts ? m_sdkScripts->takeBanners() : std::vector<std::string>();
-}
-
-std::vector<std::string> LiveGame::takeSdkReports()
-{
-	return m_sdkScripts ? m_sdkScripts->takeNewReports() : std::vector<std::string>();
 }

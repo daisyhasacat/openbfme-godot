@@ -123,7 +123,7 @@ int AptSkirmish::ruleComboCount() const
 		return 0;
 	}
 	const int mode = m_setup->rulesMode();
-	return MpGameRules::numComboBoxes(mode) + (mode == RULES_MODE_SKIRMISH ? 3 : 0);
+	return MpGameRules::numComboBoxes(mode) + (mode == RULES_MODE_SKIRMISH ? 4 : 0);
 }
 
 void AptSkirmish::initRuleGadget(const std::string &name, GameWindow *window)
@@ -183,6 +183,7 @@ void AptSkirmish::refileRules()
 	m_legendaryCombo = nullptr;
 	m_fortressCombo = nullptr;
 	m_peaceCombo = nullptr;
+	m_scaleCpCombo = nullptr;
 	m_cheatCheck = nullptr;
 	tryPopulateRules();
 }
@@ -288,6 +289,16 @@ void AptSkirmish::populateRuleCombos()
 		window->winHide(false);
 		updatePeaceGadget();
 	}
+	// OpenBFME: the Command Point Scaling row follows Peace Time (mode 0 only)
+	if (mode == RULES_MODE_SKIRMISH && (std::size_t)row < m_ruleCombos.size() && m_ruleCombos[(std::size_t)row])
+	{
+		GameWindow *window = m_ruleCombos[(std::size_t)row];
+		m_scaleCpCombo = window;
+		windows().setAptText("APT:RuleComboBox_" + std::to_string(row++), toUtf8(CommandPointScalingRule::label()));
+		fillRuleCombo(window, m_setup->scaleCommandPointsEntries());
+		window->winHide(false);
+		updateScaleCpGadget();
+	}
 	const int rows = ruleComboCount();
 	while (row < rows && (std::size_t)row < m_ruleCombos.size())
 	{
@@ -386,6 +397,10 @@ void AptSkirmish::enableRuleGadgets()
 		m_legendaryCombo->winEnable(host);
 	}
 	if (m_peaceCombo) m_peaceCombo->winEnable(host);
+	if (m_scaleCpCombo)
+	{
+		m_scaleCpCombo->winEnable(host);
+	}
 	if (m_cheatCheck)
 	{
 		m_cheatCheck->winEnable(host);
@@ -440,6 +455,18 @@ void AptSkirmish::updatePeaceGadget()
  m_ruleInput = true;
 }
 
+void AptSkirmish::updateScaleCpGadget()
+{
+	if (!m_scaleCpCombo || !m_setup)
+	{
+		return;
+	}
+	m_ruleInput = false;
+	selectComboValue(m_scaleCpCombo, m_setup->info().scaleCommandPoints ? CommandPointScalingRule::kBaseAndGain : CommandPointScalingRule::kCapOnly);
+	m_scaleCpCombo->winEnable(amIHost());
+	m_ruleInput = true;
+}
+
 void AptSkirmish::updateCheatGadget()
 {
 	if (!m_cheatCheck || !m_setup)
@@ -461,6 +488,7 @@ void AptSkirmish::refreshRuleGadgets()
 	}
 	updateLegendaryGadget();
 	updatePeaceGadget();
+	updateScaleCpGadget();
 	updateCheatGadget();
 }
 
@@ -524,6 +552,20 @@ bool AptSkirmish::onRuleGadget(GameWindow *gadget)
 		}
 		return true;
 	}
+	if (gadget == m_scaleCpCombo)
+	{
+		if (m_ruleInput && !m_refreshing)
+		{
+			const int value = comboValue(gadget);
+			if (!amIHost() || !CommandPointScalingRule::valid(value) || !m_setup->setScaleCommandPoints(value == CommandPointScalingRule::kBaseAndGain))
+			{
+				updateScaleCpGadget(); // a client's or an unknown choice shows the model again
+				return true;
+			}
+			ruleChanged(-5, false);
+		}
+		return true;
+	}
 	int rule = -1;
 	for (std::size_t i = 0; i < m_ruleWindows.size(); ++i)
 	{
@@ -579,7 +621,7 @@ void AptSkirmish::ruleChanged(int kind, bool reset)
 	}
 	else
 	{
-		notice = fetchOrMissing(m_env.gameText, "GUI:RuleChangeWarning") + u" " + (kind == -4 ? CheatModeRule::label() : kind == -3 ? std::u16string(u"Fortress construction (OpenBFME rule)") : kind == -2 ? PeaceTime::label() : (kind < 0 ? LegendaryHeroes::label() : m_setup->ruleName(kind)));
+		notice = fetchOrMissing(m_env.gameText, "GUI:RuleChangeWarning") + u" " + (kind == -5 ? CommandPointScalingRule::label() : kind == -4 ? CheatModeRule::label() : kind == -3 ? std::u16string(u"Fortress construction (OpenBFME rule)") : kind == -2 ? PeaceTime::label() : (kind < 0 ? LegendaryHeroes::label() : m_setup->ruleName(kind)));
 	}
 	if (!notice.empty())
 	{
@@ -635,6 +677,7 @@ void AptSkirmish::pruneRuleGadgets(const std::set<const GameWindow *> &alive)
 	check(m_legendaryCombo);
 	check(m_fortressCombo);
 	check(m_peaceCombo);
+	check(m_scaleCpCombo);
 	check(m_cheatCheck);
 	if (lost)
 	{
@@ -644,6 +687,7 @@ void AptSkirmish::pruneRuleGadgets(const std::set<const GameWindow *> &alive)
 		m_legendaryCombo = nullptr;
 	m_fortressCombo = nullptr;
 		m_peaceCombo = nullptr;
+		m_scaleCpCombo = nullptr;
 		m_cheatCheck = nullptr;
 	}
 }

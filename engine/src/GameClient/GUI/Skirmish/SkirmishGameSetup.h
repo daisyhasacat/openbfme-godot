@@ -158,6 +158,8 @@ public:
 	bool setLegendaryHeroes(int factor);
 	void setFortressConstruction(bool enabled) { m_info.fortressConstruction = enabled; }
 	bool setPeaceTimeMinutes(int minutes);
+	// OpenBFME's Command Point Scaling rule (mode 0 only): false = Cap only (retail RW 0x6A7DE2), true = Base + Gained + Cap
+	bool setScaleCommandPoints(bool scaleAll);
 	// lane UBER-1: the simulation profile of the games this setup starts (the player's OpenBFME option; kept through init / reset)
 	void setEnhancedAI(bool enabled) { m_enhancedAI = enabled; m_info.enhancedAI = enabled; }
 	void setSimulationProfile(SimulationProfile profile)
@@ -171,6 +173,8 @@ public:
 	// the Legendary Heroes combo's entries: Off, 2x, 3x, 4x (item data = the factor; Off carries the " *" default mark like a retail row)
 	std::vector<SkirmishComboEntry> legendaryHeroesEntries() const;
 	std::vector<SkirmishComboEntry> peaceTimeEntries() const;
+	// the Command Point Scaling combo's entries: Cap only (Default), Base + Gained + Cap (item data = 0 / 1)
+	std::vector<SkirmishComboEntry> scaleCommandPointsEntries() const;
 
 	// ---- lane MP-2: the LAN game setup (AptLanLobby) ----
 	// a network game: the local player is `localSlot` and every human slot is a player (its combo shows the name, never the slot states)

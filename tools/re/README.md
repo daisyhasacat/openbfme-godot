@@ -94,3 +94,26 @@ same behaviour / real divergence / RotWK-only, plus the BFME2-only GameLogic fun
 
 `text_patches.py` lists `.text` references into the community-added sections of the installed
 RotWK `game.dat` (stop S-001).
+
+## Decompilation parity tracker
+
+`decomp_parity.py` diffs OpenBFME's `engine/src/` (`GameLogic`, `Common`, `GameClient`,
+`GameEngineDevice`) against a local C++ decompilation clone (such as `Open-BFME/BFME2-Rebuild` or
+`Open-BFME-2`), joins the results with `engine/tests/data/module_status.tsv` (and optionally
+`rw_map.csv` from `match_rotwk.py`), and reports missing `FieldParse` fields, missing methods,
+unported modules with decomp C++ available, and extra decomp classes:
+
+```sh
+python3 tools/re/decomp_parity.py --decomp /path/to/BFME2-Rebuild
+python3 tools/re/decomp_parity.py --decomp /path/to/BFME2-Rebuild \
+    --xmap workspace/rebuild/xmap/rw_map.csv \
+    --out-json parity.json --out-md parity.md
+python3 tools/re/decomp_parity.py --decomp /path/to/BFME2-Rebuild --only ActiveBody
+```
+
+It uses Python's standard library only with regex-based C++ heuristics (not a full C++ AST parser),
+automatically focuses on `src/Code` + `include` when pointed at a `BFME2-Rebuild` checkout (skipping bundled
+`reference/` and `vendor/` trees unless `--include-reference` is passed), resolves `p.add(...)`, file-local
+type aliases, and C++/`Parent::buildFieldParse(p)` inheritance chains (with cycle protection), filters
+SAGE boilerplate/slot methods by default (`--include-boilerplate` to include them), compares INI field names
+case-sensitively (matching `INI::findFieldParse`'s `strcmp`), and emits deterministic JSON/Markdown output.

@@ -397,6 +397,25 @@ private:
 	bool m_targetingCursor = false; ///< power targeting set the pointer (it is given back at its end)
 	std::set<std::string> m_cursorStopPowers; ///< the powers whose unported location test the cursor met (S-4641), once each
 	std::vector<std::string> m_cursorStops;
+	// Presentation-only cache for updateRadiusCursor() so stationary frames between 5 Hz ticks skip
+	// ray-marching screenToTerrain() and ActionManager::canDoSpecialPowerAtLocation() partition queries.
+	struct RadiusPickCache
+	{
+		bool valid = false;
+		bool hit = false;
+		bool spell = false;
+		bool spellReady = false;
+		const GameLogic *logic = nullptr;
+		ObjectID source = INVALID_ID;
+		const SpecialPowerTemplate *power = nullptr;
+		unsigned options = 0;
+		unsigned frame = 0;
+		int pointerX = 0, pointerY = 0;
+		Coord3D rayOrigin{}, rayDir{};
+		Coord3D at{};
+		InGameSpellBookModel::Target verdict = InGameSpellBookModel::Target::INVALID;
+	};
+	RadiusPickCache m_radiusPickCache;
 	void send(const std::vector<GameMessage> &msgs);
 	int m_windowW = 1024, m_windowH = 768;
 	bool m_booted = false;
@@ -404,4 +423,9 @@ private:
 	bool m_broadcastClean = false;
 	bool m_rightPosted = false;                    // lane AUTOCAST-1: a right press went into the Apt (its release follows it)
 	bool commandContentAt(int x, int y);           // lane AUTOCAST-1: a Palantir command button content is under the window point
+	std::uint64_t m_radarClipEpoch = 0;
+	bool m_radarClipCached = false;
+	bool m_radarClipFound = false;
+	AptMatrix m_radarClipMatrix;
+	float m_radarClipBounds[4] = {};
 };

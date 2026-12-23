@@ -339,10 +339,11 @@ void AptSkirmish::registerProfileCommands()
 	registerCommand("AptSkirmish::OnStatsMenu", [this](const std::string &) {
 		m_profileState = kStateStats;
 		// lane ONLINEHUB-1: Stats.swf's registrations (AptStats, RW 0x9F021E) before the movie loads it: the player's own statistics from the games
-		// this installation recorded (GameClient/GameRecords.h); RotWK's skirmish profile records are not read [S-4874]
+		// this installation recorded (GameClient/GameRecords.h) and, for RotWK skirmishes, the current profile's real-time ranks.
 		if (!m_lan && !m_statsPage)
 		{
-			m_statsPage = std::make_unique<AptStats>(windows(), m_env, AptStats::Host::Skirmish, ownerWindow());
+			const bool showRanks = !m_strategic && supportsSkirmishRankPoints(m_env.fileSystem);
+			m_statsPage = std::make_unique<AptStats>(windows(), m_env, AptStats::Host::Skirmish, ownerWindow(), showRanks);
 			m_statsPage->setLevel(level());
 			m_statsPage->setMapNames([this](const std::string &key) {
 				const MapCacheEntry *m = m_setup ? m_setup->findMap(key) : nullptr;
@@ -602,6 +603,7 @@ void AptSkirmish::restoreGame(int mode)
 		return;
 	}
 	m_restoredGame = record;
+	m_slotHero.fill(-1);
 	restoreExtensions(mode);
 	windows().note("skirmish-kept-game", "[S-3701] the lobby began from the profile's kept game; not kept: the War of the Ring scenario (written as "
 										 "retail's empty values); OpenBFME's Legendary Heroes and the Create-a-Hero choices are kept in keys of their own");
@@ -629,6 +631,7 @@ void AptSkirmish::reloadGameForProfile()
 static const char *const kFortressKey = "OpenBFMEFortressConstruction";
 static const char *const kPeaceKey = "OpenBFMEPeaceTimeMinutes";
 static const char *const kLegendaryKey = "OpenBFMELegendaryHeroes"; // the Legendary Heroes factor, 1 .. 4
+static const char *const kScaleCpKey = "OpenBFMEScaleCommandPoints"; // Command Point Scaling, 0 cap only .. 1 base + gained + cap
 static const char *const kHeroesKey = "OpenBFMEHeroes";             // per slot: "-" none, "random", or the hero's unique id; ',' between slots
 
 void AptSkirmish::restoreExtensions(int mode)
@@ -641,6 +644,26 @@ void AptSkirmish::restoreExtensions(int mode)
 	if (!legendary.empty() && !m_setup->setLegendaryHeroes(std::atoi(legendary.c_str())))
 	{
 		windows().note("skirmish-kept-game", "the kept Legendary Heroes factor '" + legendary + "' is not offered: Off");
+	}
+	const std::string scaleCp = m_profiles->profileValue(mode, kScaleCpKey);
+	if (!scaleCp.empty())
+	{
+		if (scaleCp == "1")
+		{
+			if (!m_setup->setScaleCommandPoints(true))
+			{
+				windows().note("skirmish-kept-game", "the kept Command Point Scaling setting is Open Play only: Cap only");
+			}
+		}
+		else if (scaleCp == "0")
+		{
+			m_setup->setScaleCommandPoints(false);
+		}
+		else
+		{
+			m_setup->setScaleCommandPoints(false);
+			windows().note("skirmish-kept-game", "the kept Command Point Scaling setting '" + scaleCp + "' is not offered: Cap only");
+		}
 	}
 	const std::string heroes = m_profiles->profileValue(mode, kHeroesKey);
 	const CreateAHeroHeroList *list = m_env.createAHero ? m_env.createAHero->heroes : nullptr;
@@ -707,6 +730,7 @@ void AptSkirmish::keepGame()
 	m_profiles->setProfileValue(mode, kFortressKey, m_setup->info().fortressConstruction ? "1" : "0");
 	m_profiles->setProfileValue(mode, kPeaceKey, std::to_string(m_setup->info().peaceTimeMinutes));
 	m_profiles->setProfileValue(mode, kLegendaryKey, std::to_string(m_setup->info().legendaryHeroes)); // lane UI-6 review: OpenBFME's own keys
+	m_profiles->setProfileValue(mode, kScaleCpKey, m_setup->info().scaleCommandPoints ? "1" : "0");
 	m_profiles->setProfileValue(mode, kHeroesKey, extensionHeroes());
 	m_profiles->flush();
 }
@@ -908,9 +932,15 @@ void AptSkirmish::updateExtendedRows()
 	for (int i = 0; i < count; ++i)
 	{
 		AptCharacterInst *row = parent->childByName("~" + std::to_string(i));
-		row->matrix.ty = extended ? m_retailRowY[0] + (i - m_firstVisibleSlot) * (m_retailRowY[1] - m_retailRowY[0]) : m_retailRowY[(size_t)i];
+		const float nextTy = extended ? m_retailRowY[0] + (i - m_firstVisibleSlot) * (m_retailRowY[1] - m_retailRowY[0]) : m_retailRowY[(size_t)i];
+		const bool nextVis = i >= m_firstVisibleSlot && i < m_firstVisibleSlot + LEGACY_MAX_SLOTS;
+		if (row->matrix.ty != nextTy || row->visible != nextVis)
+		{
+			windows().apt().markVisualDirty();
+		}
+		row->matrix.ty = nextTy;
 		row->asChanged = true;
-		row->visible = i >= m_firstVisibleSlot && i < m_firstVisibleSlot + LEGACY_MAX_SLOTS;
+		row->visible = nextVis;
 	}
 	AptGadgetLayer *layer = windows().gadgetLayer();
 	if (!layer) return;
@@ -3368,20 +3398,10 @@ bool AptSkirmish::startGame()
 	{
 		SkirmishHonorsGame &h = *m_env.skirmishHonors;
 		h = SkirmishHonorsGame();
-		if ((setupFlags() & 1) && !message.game.cheatModeOn()) // lane CHEAT-1: a Cheat Mode game earns no battle honors
+		if (setupFlags() & 1)
 		{
-			h.valid = true;
-			for (int i = 0; i < MAX_SLOTS; ++i)
-			{
-				h.slots[(size_t)i].state = (int)message.game.slots[i].state;
-				h.slots[(size_t)i].team = message.game.slots[i].teamNumber;
-			}
-			h.localSlot = m_setup->localSlot();
-			h.mapKey = message.game.mapName;
-			for (const MapCacheEntry &m : m_setup->source().maps())
-			{
-				h.mapPlayers = m.name == h.mapKey ? m.numPlayers : h.mapPlayers; // GameInfo RW 0x803C52: the cache's player count, -1 not there
-			}
+			const MapCacheEntry *map = m_setup->findMap(message.game.mapName);
+			h = SkirmishHonorsGame::fromStart(message.game, m_setup->localSlot(), map ? map->numPlayers : -1);
 		}
 	}
 	m_env.newGame->queueNewGame(message);

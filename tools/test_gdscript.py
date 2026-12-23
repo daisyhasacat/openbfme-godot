@@ -76,13 +76,15 @@ LAUNCHER_OWNERS = {
 }
 # Fixtures, opt-in rendered walks, and the LAN child launched by start_test.gd.
 SUPPORT = {
+    "caster_live_walk.gd": "godot/scripts/game.gd",
     **dict.fromkeys(("caster_transport_walk.gd", "caster_director_walk.gd", "caster_overlay_walk.gd",
-                    "caster_pip_walk.gd", "caster_live_walk.gd", "friends_walk.gd", "social_walk.gd"),
-                   "godot/scripts/game.gd"),
+                    "caster_pip_walk.gd"),
+                   "godot/scripts/game_replay.gd"),
+    **dict.fromkeys(("friends_walk.gd", "social_walk.gd", "online_war_walk.gd"),
+                   "godot/scripts/online_walk.gd"),
     "social_privacy_walk.gd": "godot/tests/social_walk.gd",
     "new_game_loading_art_host.gd": "godot/tests/new_game_loading_art_test.gd",
     "online_social_node.gd": "godot/tests/online_social_node.tscn",
-    "online_war_walk.gd": "godot/scripts/game.gd",
     "smoke_checks.gd": "godot/tests/smoke_test.gd",
     "uberjoin1_lan_test.gd": "godot/tests/start_test.gd",
     "save_route_game.gd": "godot/tests/save_route_test.gd",
@@ -101,6 +103,7 @@ ALLOWLIST = {
     "cah_camera_test.gd": "camera geometry against synthetic bounds",
     "menustyle_settings_test.gd": "temporary Options.ini and shell/game spies",
     "net_score_continue_test.gd": "score transitions against shell/audio stubs",
+    "object_shadow_margin_test.gd": "W3DInstancer shadow pose margin and object_shadows.gd LOD wiring without retail assets",
     "controller_menu_test.gd": "controller menu mapping against a stub shell",
     "controller_routing_test.gd": "controller input routing and scaled, letterboxed pointer motion/clicks",
     "online_list_test.gd": "online list parsing and paging against synthetic responses",
@@ -248,3 +251,67 @@ def test_game_environment_excludes_retail_and_window(monkeypatch, tmp_path):
 def test_game_failure_is_not_a_skip(status, output):
     with pytest.raises(AssertionError):
         check_result(subprocess.CompletedProcess([], status, output, ""))
+
+
+def test_hud_install_gates_playing_state_and_caster_seek():
+    src = (GAME / "scripts" / "game.gd").read_text(encoding="utf-8")
+
+    def extract_func(name: str) -> str:
+        m = re.search(rf"^func {re.escape(name)}\([^\n]*\n(?:(?:[ \t].*|)\n)*", src, re.M)
+        assert m, f"missing func {name}"
+        return m.group(0)
+
+    enter_game = extract_func("_enter_game")
+    install_hud = extract_func("_install_hud")
+    caster_seek = extract_func("_caster_seek")
+
+    # _install_hud must return bool and fail + free hud on both missing camera_start and attach failure.
+    assert install_hud.splitlines()[0].endswith("-> bool:")
+    assert "if not start.has(\"camera_start\"):\n\t\thud.queue_free()\n\t\t_fail(" in install_hud
+    # An attach failure frees the HUD at once (its native hook must not see another draw), then offers recovery or fails; it never goes on.
+    attach_failure = install_hud[install_hud.index("\tif not r.ok:\n"):install_hud.index("\t_hud = hud\n")]
+    assert attach_failure.index("\t\thud.free()\n") < attach_failure.index("_recover_local_load_error(r)") < attach_failure.index("_fail(")
+    assert attach_failure.endswith("\t\treturn false\n")
+    assert "\treturn true\n" in install_hud
+
+    # _enter_game must gate auto-advance and State.PLAYING on _install_hud(rep).
+    # the load metrics take the time between the install and its gate
+    hud_idx = enter_game.find("var installed := _install_hud(rep)\n\t_load_mark(\"hud_complete\")\n\tif not installed:\n\t\treturn\n")
+    adv_idx = enter_game.find("_world.set_auto_advance(true)")
+    play_idx = enter_game.find("_state = State.PLAYING")
+    assert hud_idx != -1 and adv_idx != -1 and play_idx != -1
+    assert hud_idx < adv_idx and hud_idx < play_idx
+
+    # _caster_seek must guard _hud after replay restart's _enter_game(rep).
+    restart_idx = caster_seek.find("_enter_game(rep)")
+    guard_idx = caster_seek.find("if _state != State.PLAYING or _hud == null:", restart_idx)
+    free_cam_idx = caster_seek.find("_hud.set_free_camera(", restart_idx)
+    assert restart_idx != -1 and guard_idx != -1 and free_cam_idx != -1
+    assert restart_idx < guard_idx < free_cam_idx
+
+
+def test_options_screen_save_failure_keeps_page_open_and_omits_success_log():
+    src = (GAME / "scripts" / "openbfme_options_screen.gd").read_text(encoding="utf-8")
+    m = re.search(r"^func close\(keep: bool\) -> void:\n(?:(?:[ \t].*|)\n)*", src, re.M)
+    assert m, "missing func close(keep: bool)"
+    close_body = m.group(0)
+
+    # Display save failure must return before mutating shared settings, logging "accepted and saved", or closing.
+    disp_err = close_body.find("if not changed.is_empty() and not settings_path.is_empty() and not _pending.save_keys(settings_path, changed):")
+    disp_mutate = close_body.find("settings.from_dict(values)")
+    disp_ok = close_body.find('print("GAME DISPLAY accepted and saved:')
+    assert disp_err != -1 and disp_mutate != -1 and disp_ok != -1 and disp_err < disp_mutate < disp_ok
+    disp_block = close_body[disp_err:disp_mutate]
+    assert "\t\t\treturn\n" in disp_block
+    assert "_save_error =" in disp_block
+
+    # Options.ini commit failure must return before logging "accepted and saved" or closing the page.
+    opt_err = close_body.find("if not w.get(\"ok\", false):")
+    opt_ok = close_body.find('print("GAME OPTIONS accepted and saved:')
+    assert opt_err != -1 and opt_ok != -1 and opt_err < opt_ok
+    opt_block = close_body[opt_err:opt_ok]
+    assert "\t\t\t\treturn\n" in opt_block
+    assert "_save_error =" in opt_block
+
+    # _spec() must surface _save_error in the note shown on the page.
+    assert "if not _save_error.is_empty():" in src

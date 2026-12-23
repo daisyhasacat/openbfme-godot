@@ -119,6 +119,7 @@ public:
 	bool canCrushOrSquish(const PathfindObject &other) const override;
 	const PathfindObject *getContainer() const override;
 	const PathfindObject *getTopContainer() const override;
+	bool hasContain() const override;
 	bool isParked() const override;
 	bool hasAI() const override;
 	bool isStatusImmobile() const override;

@@ -518,7 +518,7 @@ std::string slotChoices(int faction, int color, int startPos, int team, int hand
 	return out;
 }
 
-std::string setupFields(const SkirmishGameInfo &s, bool includeCapacity = false)
+std::string setupFields(const SkirmishGameInfo &s, bool includeCapacity = false, bool includeScaleCpFalse = false)
 {
 	std::string out = "\"map\":" + OnlineLobbyClient::jsonQuote(s.mapName) + ",\"startingCash\":" + std::to_string(s.startingCash) +
 		",\"superweaponRestriction\":" + std::to_string(s.superweaponRestriction) + ",\"legendaryHeroes\":" + std::to_string(s.legendaryHeroes) + ",\"peaceTimeMinutes\":" + std::to_string(s.peaceTimeMinutes) + ",\"fortressConstruction\":" + (s.fortressConstruction ? "true" : "false") + ",\"enhancedAI\":" + (s.enhancedAI ? "true" : "false");
@@ -528,7 +528,9 @@ std::string setupFields(const SkirmishGameInfo &s, bool includeCapacity = false)
 	{
 		out += ",\"wallBalance\":" + OnlineLobbyClient::jsonQuote(walls);
 	}
-	out += ",\"cheatMode\":" + std::string(s.cheatModeOn() ? "true" : "false") + ",\"rules\":";
+	out += ",\"cheatMode\":" + std::string(s.cheatModeOn() ? "true" : "false") +
+		((s.scaleCommandPoints || includeScaleCpFalse) ? (std::string(",\"scaleCommandPoints\":") + (s.scaleCommandPoints ? "true" : "false")) : "") +
+		",\"rules\":"; // omit false on create for compatibility with deployed lobbies before this rule; send false on setup when clearing true
 	if (MpGameRules::isNone(s.rules))
 	{
 		out += "null";
@@ -858,7 +860,7 @@ void OnlineLobbyClient::setSetup(const SkirmishGameInfo &setup)
 		refuse("setup", "bad_field", "invalid map capacity");
 		return;
 	}
-	queue("setup", "POST", "/v1/games/" + m_gameId + "/setup", "{" + setupFields(setup, m_info.mapStartCount > LEGACY_MAX_SLOTS) + "}");
+	queue("setup", "POST", "/v1/games/" + m_gameId + "/setup", "{" + setupFields(setup, m_info.mapStartCount > LEGACY_MAX_SLOTS, m_info.scaleCommandPoints) + "}");
 }
 
 void OnlineLobbyClient::setReady(bool ready)
@@ -1313,6 +1315,16 @@ bool OnlineLobbyClient::readGameView(const JsonValue &g, std::string *error, boo
 			return fail("\"cheatMode\" is not true or false");
 		}
 		info.cheatMode = cheat->boolean ? (int)hostSlot : -1;
+	}
+	// OpenBFME rule: "scaleCommandPoints" (absent: false)
+	info.scaleCommandPoints = false;
+	if (const JsonValue *scale = setup->get("scaleCommandPoints"); scale && scale->type != JsonValue::NUL)
+	{
+		if (scale->type != JsonValue::BOOL)
+		{
+			return fail("\"scaleCommandPoints\" is not true or false");
+		}
+		info.scaleCommandPoints = scale->boolean;
 	}
 	const JsonValue *rules = setup->get("rules");
 	info.rules = MpGameRules::none();

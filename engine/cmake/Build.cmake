@@ -17,23 +17,6 @@ list(APPEND OPENBFME_SIM_SOURCES
     src/GameLogic/WallBalance.cpp # optional BFME2Lua wall rules
     src/GameLogic/FindPositionAround.cpp # lane BUILD-3
 )
-set(OPENBFME_BUILD_TEST_SOURCES
-    tests/test_build_castle.cpp
-    tests/test_build_core.cpp
-    tests/test_wall_termination.cpp
-    tests/test_build_construct.cpp
-    tests/test_build_hud.cpp
-    tests/test_build_rate.cpp # lane BUILD-2
-    tests/test_build_heal.cpp # lane BUILD-2
-    tests/test_build3_builders.cpp # lane BUILD-3
-    tests/test_build4_walls.cpp # lane BUILD-4
-    tests/test_build5_placement.cpp # lane BUILD-5
-    tests/test_placement_text_style.cpp
-    tests/test_bfme1_isolation.cpp # community PR #36
-    tests/test_bfme1_fields.cpp # BFME1 field names against its parsers (#173, #177)
-    tests/test_bfme2mode0.cpp # lane BFME2MODE-0 (docs/EDITIONS.md)
-)
-
 # Focused optional-rule checks; a separate target avoids rebuilding unrelated test suites.
 add_executable(openbfme_wall_balance_tests tests/test_wall_balance.cpp)
 target_include_directories(openbfme_wall_balance_tests PRIVATE tests thirdparty/doctest)

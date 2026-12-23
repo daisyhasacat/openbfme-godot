@@ -80,6 +80,7 @@ add_executable(openbfme_net_sync_sim
     ${OPENBFME_RELAY_ENGINE_SRC}/GameNetwork/RelayCanonicalInput.cpp
     ${OPENBFME_RELAY_ENGINE_SRC}/GameNetwork/RelayCanonicalClient.cpp
     ${OPENBFME_RELAY_ENGINE_SRC}/GameNetwork/NetPacket.cpp
+    ${OPENBFME_RELAY_ENGINE_SRC}/GameNetwork/WallBalanceSetup.cpp # NetPacket reads the shared wall rules
     ${OPENBFME_RELAY_ENGINE_SRC}/GameLogic/GameMessage.cpp
     ${OPENBFME_RELAY_ENGINE_SRC}/Common/Sha256.cpp
     ${OPENBFME_RELAY_ENGINE_SRC}/Common/System/Xfer.cpp

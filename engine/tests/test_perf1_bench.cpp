@@ -617,6 +617,19 @@ TEST_CASE("perf1 bench: 4-player skirmish (medium computer players, 20 game minu
 // pin: merge queue q71 (#520 SpawnUnitBehavior on the archive's tree, whose earlier batches the PR's own re-pin on public main lacked): the skirmish
 // moves from frame 1 again; the big battle does not. #360 / #362 keep it. Measured once on the merged tree with OPENBFME_PERF1_REGEN=1 and at the
 // #520 merge point.
+// pin: #367 (LargeGroupAudioUpdate runs while its unit is disabled, one random draw each time, RW 0x8AF0D0),
+// #368 (ObjectCreationUpgrade enslaves what it creates, one random draw each, RW 0x8B86DB) and
+// #509 (the burning death, RW 0x8C4169) with its BurningDeathTime read from the #define (a fire death in a battle takes 25 frames, not none) move the big battle and the skirmish.
+// Measured on main after #583; each cause found by running this test at every merge since 716bff11.
+// pin: AIAttackState::update() dead/fleeing victim delegation (RW 0x00751438 / BFME2 0x0074F758, S-583) and inner-state
+// isGoalObjectDestroyed() checks (RW 0x008DBDFF) keep driving HordeSquishState crush chaining, FinishAttackOnceStarted, and
+// AIMeleeReAcquireState on victim death; big_battle_400 moves from frame 40 and skirmish4_6000 moves from frame 654 (allied_blob_300 unchanged).
+// pin: AIBaseBuilder::saveMoney signed max(heroCost, min(difficulty, 2) * 5000) (RW 0x8F0502 / 0x8F056C cmp+jg, RotWK only)
+// fixes the unsigned cast of heroCost == -1 to 0xFFFFFFFFu that made Skirmish AIs hoard money indefinitely when no hero was queued;
+// skirmish4_6000 moves from frame 148 (retryTimer = 150), while big_battle_400 and allied_blob_300 are unchanged.
+// pin: Player::setPlayerType (RW 0x6AA450): a computer side without a skirmish AI gets a plain AIPlayer, whose ctor clears Player + 0x358 (RW 0x8F7FB5),
+// so the hashed flag moves both vectors from frame 0. Re-measured on main d707a70c + the lane with OPENBFME_PERF1_REGEN=1; with the flag hashed as true
+// the old vectors still pass, so nothing else moves.
 TEST_CASE("perf1: the big battle (400 frames) and a 4-player AI skirmish after another AI game (6000 frames) hash as the build before PERF-1 did in every frame")
 {
 	// Ambient movement: target idle wandering adds RNG draws and origin state,
@@ -676,6 +689,8 @@ TEST_CASE("perf1: the big battle (400 frames) and a 4-player AI skirmish after a
 // with the build before the collision module caches (upstream main 87579746): the contact pairs' lookups must not change a frame. OPENBFME_PERF1_REGEN=1
 // rewrites the vector, as above. Merge queue q33 measured it on the archive's tree at #164's merge point (where every other PERF-1 / UBER-1 vector is the
 // archive's, byte for byte), then once on the merged tree: MODCOMPAT-MOD1 and #133 each move it, #166 keeps it.
+// pin: Player::setPlayerType (RW 0x6AA450, AIPlayer ctor RW 0x8F7FB5): the hashed Player + 0x358 of the computer sides without a skirmish AI moves the
+// vector from frame 0, nothing else (with the flag hashed as true the old vector holds). Re-measured with OPENBFME_PERF1_REGEN=1.
 TEST_CASE("perf1: the allied blob (300 frames) hashes as the build before the collision module caches did in every frame")
 {
 	const std::vector<std::uint32_t> blobRef = perf1::readHashes("allied_blob_300.hashes");

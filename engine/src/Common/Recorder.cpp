@@ -17,8 +17,11 @@ namespace
 const char kMagic[8] = { 'O', 'B', 'F', 'M', 'E', 'R', 'E', 'P' };
 // WOTR2 milestone 6: 12 adds, after the header's network fields, the War of the Ring battle's start (milestone 7: with its building ids, the
 // entries' spawn ids and the players' hero records; format 12 was never released, so it holds them without a new number) (NewGameMessage::livingWorldBattle, which the lobby's
-// wire does not carry). Only a battle's recording is written as 12; every other recording stays kVersion
+// wire does not carry). Only a battle's recording is written as kBattleVersion; every other recording stays kVersion
 constexpr std::uint32_t kBattleVersion = 13; // local: 12 is the skirmish format with the local rules, so a battle is 13
+// OpenBFME rule: Command Point Scaling flag, written only when enabled (older games stay 12/13 byte-for-byte). Upstream numbers these 13/14.
+constexpr std::uint32_t kScaleCpVersion = 14;
+constexpr std::uint32_t kScaleCpBattleVersion = 15; // War of the Ring battle + Command Point Scaling flag
 constexpr std::uint32_t kVersion = 12; // 11 (lane CHEAT-1): the GameInfo's Cheat Mode; 10: the build date; 9: the recording build (version, commit); 8 (lane ANTICHEAT-1): the VIEW record; 7 (lane OWNERFIX-2): the GameInfo slots' handicaps; 6 (lane SAVE-2): the execution profile switch record, duplicate records refused; 2: the profile identity, GameMessage format 2 (u32 argument counts), lost-command records; 3 (lane HERO-2): the GameInfo slots' Create-a-Hero records; 4 (lane RULES-1): the GameInfo's game rules and Legendary Heroes factor; 5 (lane UBER-1): the GameInfo's simulation profile
 enum : std::uint8_t
 {
@@ -315,11 +318,13 @@ bool parseReplay(const std::vector<std::uint8_t> &bytes, ReplayFile &out, std::s
 	}
 	NetByteReader r(bytes.data() + sizeof(kMagic), bytes.size() - sizeof(kMagic));
 	const std::uint32_t version = r.u32();
-	if (version != kBattleVersion && version != kVersion && version != 5 && version != 6 && version != 7 && version != 8 && version != 9 && version != 10 && version != 11)
+	const bool battle = version == kBattleVersion || version == kScaleCpBattleVersion;
+	const bool scaleCpField = version >= kScaleCpVersion;
+	if (version != kScaleCpBattleVersion && version != kScaleCpVersion && version != kBattleVersion && version != kVersion && version != 5 && version != 6 && version != 7 && version != 8 && version != 9 && version != 10 && version != 11)
 	{
 		// lane SAVE-2: format 6 only adds the profile switch record, so a format 5 replay (UBER-1) still reads (without that record); lane OWNERFIX-2:
 		// format 7 only adds the slots' handicaps, so a format 5 / 6 replay or save still reads (every handicap 0)
-		return failWith(error, "replay version " + std::to_string(version) + " (this build reads 5 .. " + std::to_string(kBattleVersion) + ")");
+		return failWith(error, "replay version " + std::to_string(version) + " (this build reads 5 .. " + std::to_string(kScaleCpBattleVersion) + ")");
 	}
 	ReplayHeader &h = out.header;
 	h.profile = ProfileIdentity::fromText(r.str());
@@ -339,7 +344,7 @@ bool parseReplay(const std::vector<std::uint8_t> &bytes, ReplayFile &out, std::s
 			return failWith(error, "invalid replay recording build");
 		}
 	}
-	if (!(legacy ? NetPacket::readLegacyNewGameMessage(r, h.game, error, version >= 9, version >= 7, version >= 8) : NetPacket::readNewGameMessage(r, h.game, error, version >= 7, version >= 11))) // lane CHEAT-1: the Cheat Mode i32 from format 11
+	if (!(legacy ? NetPacket::readLegacyNewGameMessage(r, h.game, error, version >= 9, version >= 7, version >= 8) : NetPacket::readNewGameMessage(r, h.game, error, version >= 7, version >= 11, false, scaleCpField))) // lane CHEAT-1: the Cheat Mode i32 from format 11; scaleCpField from 14
 	{
 		return false;
 	}
@@ -365,7 +370,7 @@ bool parseReplay(const std::vector<std::uint8_t> &bytes, ReplayFile &out, std::s
 	h.network.localSlot = h.recordingSlot;
 	h.network.runAhead = r.i32();
 	h.network.crcInterval = r.i32();
-	if (version >= kBattleVersion && !readLivingWorldBattle(r, h.game.livingWorldBattle, error))
+	if (battle && !readLivingWorldBattle(r, h.game.livingWorldBattle, error))
 	{
 		return false;
 	}
@@ -533,12 +538,13 @@ bool ReplayWriter::open(const std::string &path, const ReplayHeader &h, std::str
 	write(std::vector<std::uint8_t>(kMagic, kMagic + sizeof(kMagic)));
 	NetByteWriter w;
 	const bool battle = h.game.livingWorldBattle.active;
-	w.u32(battle ? kBattleVersion : kVersion);
+	const bool scaleCp = h.game.game.scaleCommandPoints;
+	w.u32(scaleCp ? (battle ? kScaleCpBattleVersion : kScaleCpVersion) : (battle ? kBattleVersion : kVersion));
 	w.str(h.profile.text);
 	w.str(h.buildVersion.empty() ? BuildVersion::kVersion : h.buildVersion);
 	w.str(h.buildCommit.empty() ? BuildVersion::kCommit : h.buildCommit);
 	w.str(h.buildVersion.empty() ? BuildVersion::kBuildDate : h.buildDate);
-	NetPacket::writeNewGameMessage(w, h.game);
+	NetPacket::writeNewGameMessage(w, h.game, false, scaleCp);
 	w.i32(h.recordingSlot);
 	w.u32((std::uint32_t)h.algorithm);
 	// lane P16-NET: a legacy game keeps the old 8-entry list; an extended game's GameInfo already carries the tag

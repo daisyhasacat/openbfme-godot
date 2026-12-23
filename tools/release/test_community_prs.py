@@ -571,10 +571,11 @@ def test_credit_lines():
 PR_YML = (REPO / ".github/workflows/pr.yml").read_text()
 
 
-def _tree_of(repo: Path, files: dict[str, str], links: dict[str, str] | None = None) -> str:
+def _tree_of(repo: Path, files: dict[str, str | bytes], links: dict[str, str] | None = None) -> str:
     entries = []
     for name, text in files.items():
-        oid = subprocess.run(["git", "-C", str(repo), "hash-object", "-w", "--stdin"], input=text.encode(), capture_output=True,
+        raw = text if isinstance(text, bytes) else text.encode()
+        oid = subprocess.run(["git", "-C", str(repo), "hash-object", "-w", "--stdin"], input=raw, capture_output=True,
                              check=True).stdout.decode().strip()
         entries.append((name, "100644", oid))
     for name, target in (links or {}).items():
@@ -617,6 +618,12 @@ def test_the_real_workflow_passes_the_policy():
     ("runs-on: ubuntu-24.04\n    timeout-minutes: 5", "runs-on: self-hosted\n    timeout-minutes: 5", "a self-hosted runner"),
     ("runs-on: ubuntu-24.04\n    timeout-minutes: 5", "runs-on: [ubuntu-24.04, gpu]\n    timeout-minutes: 5", "runs-on is not one GitHub-hosted runner"),
     ("runs-on: ubuntu-24.04\n    timeout-minutes: 5", "runs-on: the-build-box\n    timeout-minutes: 5", "runs-on is not one GitHub-hosted runner"),
+    ("runs-on: ubuntu-24.04\n    timeout-minutes: 5", "runs-on: blacksmith-4vcpu-ubuntu-2404\n    timeout-minutes: 5", "runs-on is not one GitHub-hosted runner"),
+    ("runs-on: ubuntu-24.04\n    timeout-minutes: 5", "runs-on: blacksmith-2vcpu-windows-2025\n    timeout-minutes: 5", "runs-on is not one GitHub-hosted runner"),
+    ("runs-on: ubuntu-24.04\n    timeout-minutes: 5", "runs-on: blacksmith-12vcpu-macos-15\n    timeout-minutes: 5", "runs-on is not one GitHub-hosted runner"),
+    ("runs-on: ubuntu-24.04\n    timeout-minutes: 5", "runs-on: blacksmith-6vcpu-macos-15\n    timeout-minutes: 5", "outside approved macOS jobs"),
+    ("runs-on: ubuntu-24.04\n    timeout-minutes: 5", '"runs-on": blacksmith-6vcpu-macos-15\n    timeout-minutes: 5', "outside approved macOS jobs"),
+    ("runs-on: ubuntu-24.04\n    timeout-minutes: 5", "runs-on: [blacksmith-6vcpu-macos-15]\n    timeout-minutes: 5", "outside approved macOS jobs"),
 ])
 def test_each_workflow_rule_catches_its_mutation(old, new, why):
     assert old in PR_YML, old
@@ -631,7 +638,7 @@ OLD_LINE_88 = 'run: engine/build/openbfme_tests --test-case-exclude="audio decod
 
 def test_the_real_workflow_parses_and_the_old_unparsable_line_is_refused():
     assert public_workflows.yaml_problems(".github/workflows/pr.yml", PR_YML) == []
-    old = '        run: |\n          engine/build/openbfme_tests\n'
+    old = '        run: |\n          python3 tools/release/run_doctest_parallel.py --jobs 4 --serial-files "*test_netlag2.cpp,*test_mpdrop3_farewell.cpp,*test_onlinemenu1.cpp" engine/build/openbfme_tests\n'
     assert old in PR_YML
     probs = public_workflows.workflow_problems(".github/workflows/pr.yml", PR_YML.replace(old, "        " + OLD_LINE_88 + "\n", 1))
     assert len(probs) == 1 and "not valid YAML (mapping values are not allowed here)" in probs[0], probs
@@ -648,6 +655,9 @@ def test_without_pyyaml_the_yaml_check_fails_instead_of_skipping(monkeypatch):
     assert probs == [".github/workflows/pr.yml: PyYAML is not installed, so the file cannot be checked to parse as YAML (pip install PyYAML)"]
 
 
+PAUSED_JOBS = set()   # jobs gated to manual workflow_dispatch so CI does not wait for them
+
+
 def test_the_ci_check_needs_every_other_job():
     """CI is the one check name the repository's rules require: it must need (and its script must expect) exactly the other jobs, so a
     job added without it, or left out of it, fails here and not silently on GitHub"""
@@ -655,12 +665,13 @@ def test_the_ci_check_needs_every_other_job():
     jobs = yaml.safe_load(PR_YML)["jobs"]
     ci = jobs["ci"]
     assert ci["name"] == "CI" and ci["if"] == "always()"
-    others = set(jobs) - {"ci"}
+    assert {n for n, j in jobs.items() if j.get("if") == "github.event_name == 'workflow_dispatch'"} == PAUSED_JOBS
+    others = set(jobs) - {"ci"} - PAUSED_JOBS
     assert set(ci["needs"]) == others and len(ci["needs"]) == len(others)
     script = ci["steps"][0]["run"]
     want = re.search(r"want = (\{[^}]*\})", script).group(1)
     assert eval(want) == others, want
-    assert 'v["result"] != "success"' in script   # skipped and cancelled fail too
+    assert 'res != expected' in script and 'expected = "skipped" if allow_skip else "success"' in script   # unexpected skipped/cancelled fail too
     names = [j.get("name") for j in jobs.values()]
     assert len(set(names)) == len(names) and names.count("CI") == 1
 
@@ -703,7 +714,7 @@ def test_ci_builds_have_verified_audio_before_configure_and_test():
     generate = "python3 tools/audio/gen_mp3_fixtures.py --out workspace/audio_fixtures"
     for name, build in (("linux", "cmake -S engine"), ("windows", "tools/release/build_windows.sh")):
         job = jobs[name]
-        assert not job.get("needs")
+        assert job.get("needs") == ["cirdan-gate", "changes"]
         commands = [step.get("run", "") for step in job["steps"]]
         install = next(i for i, cmd in enumerate(commands) if "apt-get install" in cmd and {"lame", "mpg123"} <= set(cmd.split()))
         assert install < commands.index(generate) < next(i for i, cmd in enumerate(commands) if build in cmd)
@@ -713,25 +724,26 @@ def test_ci_builds_have_verified_audio_before_configure_and_test():
         job = jobs[name]
         downloads = [step["with"]["name"] for step in job["steps"] if step.get("uses", "").startswith("actions/download-artifact@")]
         if name == "windows-tests":
-            assert job["needs"] == "windows" and downloads == ["windows-binaries"]
+            assert job["needs"] == ["windows", "changes"] and downloads == ["windows-binaries"]
             upload = next(s for s in jobs["windows"]["steps"] if s.get("uses", "").startswith("actions/upload-artifact@"))
             assert upload["with"]["name"] == "windows-binaries"
             assert "workspace/audio_fixtures/*.mp3.bin" in upload["with"]["path"].splitlines()
-            commands = [s.get("run") for s in job["steps"]]
+            commands = [s.get("run", "") for s in job["steps"]]
             check = generate.replace("python3 ", "python ") + " --check-only"
-            assert commands.index(check) < commands.index("build/windows/build/openbfme_tests.exe")
+            unit = next(i for i, cmd in enumerate(commands) if "build/windows/build/openbfme_tests.exe" in cmd)
+            assert commands.index(check) < unit
         else:
-            assert job["needs"] == "fixtures" and downloads == ["mp3-reference-fixtures"]
+            assert job["needs"] == ["fixtures", "changes"] and downloads == ["mp3-reference-fixtures"]
 
 
 def test_ci_msvc_cache_migration_keeps_the_old_seed_and_push_only_writes():
     import yaml
     job = yaml.safe_load(PR_YML)["jobs"]["msvc"]
     restore, save = [s for s in job["steps"] if s.get("uses", "").startswith("actions/cache/")]
-    assert restore["with"]["key"] == save["with"]["key"] == "ccache-msvc-v2-${{ github.sha }}"
-    assert restore["with"]["restore-keys"].splitlines() == ["ccache-msvc-v2-", "ccache-msvc-"]
+    assert restore["with"]["key"] == save["with"]["key"] == "ccache-msvc-v3-${{ github.sha }}"
+    assert restore["with"]["restore-keys"].splitlines() == ["ccache-msvc-v3-", "ccache-msvc-v2-"]
     assert save["if"] == ("github.event_name == 'push' && (steps.refresh.outputs.save == 'true' || "
-                          f"!startsWith(steps.{restore['id']}.outputs.cache-matched-key, 'ccache-msvc-v2-'))")
+                          f"!startsWith(steps.{restore['id']}.outputs.cache-matched-key, 'ccache-msvc-v3-'))")
 
 
 def test_the_ci_script_fails_on_every_non_success(tmp_path):
@@ -740,10 +752,12 @@ def test_the_ci_script_fails_on_every_non_success(tmp_path):
     body = script.split("<<'EOF'\n", 1)[1].rsplit("EOF", 1)[0]
     f = tmp_path / "ci.py"
     f.write_text(body)
-    names = ("gate", "release", "fixtures", "linux", "windows", "windows-tests", "msvc", "macos")
+    names = ("changes", "cirdan-gate", "gate", "python-extra", "release", "fixtures", "linux", "windows", "windows-tests", "msvc", "macos")
+    all_on = {"engine": "true", "windows": "true", "release": "true", "linux_py": "true"}
 
-    def ci(results):
-        env = {**os.environ, "RESULTS": json.dumps({k: {"result": v, "outputs": {}} for k, v in results.items()})}
+    def ci(results, event="push", outputs=all_on):
+        payload = {k: {"result": v, "outputs": outputs if k == "changes" else {}} for k, v in results.items()}
+        env = {**os.environ, "EVENT_NAME": event, "RESULTS": json.dumps(payload)}
         return subprocess.run([sys.executable, str(f)], env=env, capture_output=True, text=True)
     r = ci({n: "success" for n in names})
     assert r.returncode == 0 and r.stdout.strip() == "CI ok", r.stdout
@@ -754,15 +768,50 @@ def test_the_ci_script_fails_on_every_non_success(tmp_path):
         r = ci({m: "success" for m in names if m != n})
         assert r.returncode == 1 and f"not {sorted(names)}" in r.stdout, r.stdout
     assert ci({}).returncode == 1
+    # On pull_request, path-filtered jobs may be skipped only when `changes` marked their scope false.
+    docs_only = {"engine": "false", "windows": "false", "release": "false", "linux_py": "false"}
+    docs_results = {n: ("success" if n in ("changes", "cirdan-gate", "gate") else "skipped") for n in names}
+    r = ci(docs_results, event="pull_request", outputs=docs_only)
+    assert r.returncode == 0 and r.stdout.strip() == "CI ok", r.stdout
+    # Never allow skipping on push even if outputs say false, and never allow skipping gate/cirdan-gate on PR.
+    assert ci(docs_results, event="push", outputs=docs_only).returncode == 1
+    assert ci({**docs_results, "gate": "skipped"}, event="pull_request", outputs=docs_only).returncode == 1
+    assert ci({**docs_results, "cirdan-gate": "failure"}, event="pull_request", outputs=docs_only).returncode == 1
 
 
 def test_the_github_folder_holds_approved_files_only(repo):
-    ok = {".github/workflows/pr.yml": PR_YML, ".github/pull_request_template.md": "x\n", "README.md": "r\n"}
+    ok = {".github/workflows/pr.yml": PR_YML, ".github/pull_request_template.md": "x\n",
+          ".github/actionlint.yml": "self-hosted-runner:\n  labels:\n    - blacksmith-6vcpu-macos-15\n",
+          ".github/ISSUE_TEMPLATE/bug_report.yml": "name: Bug report\ndescription: File a bug\n",
+          ".github/ISSUE_TEMPLATE/config.yml": "blank_issues_enabled: true\n",
+          "README.md": "r\n"}
     assert public_workflows.tree_problems(str(repo), _tree_of(repo, ok)) == []
-    for extra in (".github/dependabot.yml", ".github/FUNDING.yml", ".github/CODEOWNERS", ".github/workflows/x.yaml",
-                  ".github/workflows/sub/y.yml", ".github/ISSUE_TEMPLATE/bug.md", ".github/workflows/Upper.yml"):
+    for extra in (".github/dependabot.yml", ".github/FUNDING.yml", ".github/CODEOWNERS", ".github/actionlint.yaml",
+                  ".github/workflows/x.yaml",
+                  ".github/workflows/sub/y.yml", ".github/ISSUE_TEMPLATE/bug.md", ".github/ISSUE_TEMPLATE/Upper.yml",
+                  ".github/ISSUE_TEMPLATE/sub/x.yml", ".github/workflows/Upper.yml"):
         probs = public_workflows.tree_problems(str(repo), _tree_of(repo, {**ok, extra: "on:\n"}))
         assert probs == [f"{extra}: not an approved file of the public GitHub folder (public_workflows.py APPROVED)"], (extra, probs)
+    probs = public_workflows.tree_problems(str(repo), _tree_of(repo, {**ok, ".github/ISSUE_TEMPLATE/bad.yml": "name: [unclosed\n"}))
+    assert len(probs) == 1 and probs[0].startswith(".github/ISSUE_TEMPLATE/bad.yml:") and "not valid YAML" in probs[0] and "issue template" in probs[0], probs
+    for bad_al in (
+        "self-hosted-runner:\n  labels:\n    - blacksmith-6vcpu-macos-15\n    - '*'\n",
+        "self-hosted-runner:\n  labels:\n    - blacksmith-12vcpu-macos-15\n",
+        "self-hosted-runner:\n  labels:\n    - blacksmith-6vcpu-macos-15\npaths:\n  .github/workflows/pr.yml:\n    ignore:\n      - '.*'\n",
+        "self-hosted-runner:\n  labels:\n    - blacksmith-6vcpu-macos-15\nconfig-variables:\n  - FOO\n",
+    ):
+        probs = public_workflows.tree_problems(str(repo), _tree_of(repo, {**ok, ".github/actionlint.yml": bad_al}))
+        assert len(probs) == 1 and probs[0].startswith(".github/actionlint.yml: must be exactly"), (bad_al, probs)
+    probs = public_workflows.tree_problems(str(repo), _tree_of(repo, {**ok, ".github/actionlint.yml": "self-hosted-runner: [unclosed\n"}))
+    assert len(probs) == 1 and "not valid YAML" in probs[0] and "actionlint config" in probs[0], probs
+    probs = public_workflows.tree_problems(str(repo), _tree_of(repo, {**ok, ".github/actionlint.yml": b"\xff\xfe"}))
+    assert probs == [".github/actionlint.yml: not UTF-8 text"], probs
+    probs = public_workflows.tree_problems(str(repo), _tree_of(repo, {**ok, ".github/ISSUE_TEMPLATE/seq.yml": "- a\n- b\n"}))
+    assert probs == [".github/ISSUE_TEMPLATE/seq.yml: the YAML is not a mapping (an issue template is one)"], probs
+    probs = public_workflows.tree_problems(str(repo), _tree_of(repo, {**ok, ".github/ISSUE_TEMPLATE/bin.yml": b"\xff\xfe"}))
+    assert probs == [".github/ISSUE_TEMPLATE/bin.yml: not UTF-8 text"], probs
+    probs = public_workflows.tree_problems(str(repo), _tree_of(repo, ok, links={".github/ISSUE_TEMPLATE/l.yml": "../../x"}))
+    assert probs == [".github/ISSUE_TEMPLATE/l.yml: not an approved file of the public GitHub folder (public_workflows.py APPROVED)"], probs
     probs = public_workflows.tree_problems(str(repo), _tree_of(repo, ok, links={".github/workflows/l.yml": "../../x"}))
     assert any("not an approved file" in p for p in probs), probs
     bad = PR_YML.replace("  pull_request:\n", "  pull_request_target:\n")
@@ -783,7 +832,7 @@ def test_the_public_tree_holds_the_contributor_files():
     names = set(git(REPO, "ls-tree", "--name-only", tree).split())
     assert {".github", "CONTRIBUTING.md"} <= names and "archive" not in names
     assert {".github", "CONTRIBUTING.md"} <= autorelease.PUBLIC_TOP
-    assert {".greptile", ".macroscope", "REVIEW.md"} <= autorelease.PUBLIC_TOP
+    assert {".cirdan", "REVIEW.md"} <= autorelease.PUBLIC_TOP
 
 
 def test_pr_audit_passes_the_real_public_tree_and_refuses_an_empty_one(tmp_path):
@@ -955,11 +1004,11 @@ def test_required_python_groups_cover_the_whole_suite_once():
     groups = []
     assert jobs["release"]["strategy"]["matrix"]["half"] == [0, 1]
     assert "--release-half=${{ matrix.half }}" in jobs["release"]["steps"][-1]["run"]
-    for name in ("gate", "linux", "release"):
-        assert name in jobs["ci"]["needs"]
-        commands = [s["run"] for s in jobs[name]["steps"] if "tools/release/pr_pytest.py" in s.get("run", "")]
-        assert len(commands) == 1 and commands[0].split()[2] == f"--group={name}"
-        files = pr_pytest.group_files(name)
+    for job_name, group in (("gate", "gate"), ("python-extra", "linux"), ("release", "release")):
+        assert job_name in jobs["ci"]["needs"]
+        commands = [s["run"] for s in jobs[job_name]["steps"] if "tools/release/pr_pytest.py" in s.get("run", "")]
+        assert len(commands) == 1 and commands[0].split()[2] == f"--group={group}"
+        files = pr_pytest.group_files(group)
         assert files
         groups.extend(files)
     assert sorted(groups) == sorted(pr_pytest.SUBSET)

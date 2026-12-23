@@ -118,10 +118,21 @@ LoadScreenInfo makeLoadScreenInfo(const SkirmishGameInfo &game, const SkirmishSe
 		// lane MENU-1: the Level column (RW 0x81CB08); lane RANKICON-1: a human's points are its army's "<army>Points" of the profile's stats (RW 0x93C1F9)
 		if (imageExists)
 		{
-			if (slot.isHuman() && info.rankStatsRead && info.rankStatsError.empty())
+			if (slot.isHuman() && info.rankStatsRead && info.rankStatsError.empty()
+				&& slot.playerTemplate >= 0 && slot.playerTemplate < (int)setup.factions().size())
 			{
 				const std::string army = rankArmyAscii(c.armyName);
-				c.rankPoints = warOfTheRing ? strategicStats.armyPoints(army) : realTimeStats.armyPoints(army);
+				if (warOfTheRing)
+				{
+					c.rankPoints = strategicStats.armyPoints(army);
+				}
+				else
+				{
+					// The victory writer uses the template's stable Side. Use the existing
+					// display-name lookup for older profiles without a Side key.
+					const std::string &side = setup.factions()[(size_t)slot.playerTemplate].side;
+				c.rankPoints = realTimeStats.factionPoints(side, army);
+				}
 			}
 			c.levelImage = rankIconFor(slot, c.armyName, rankTable, c.rankPoints, imageExists, (int)setup.factions().size());
 		}
@@ -142,6 +153,10 @@ LoadScreenInfo makeLoadScreenInfo(const SkirmishGameInfo &game, const SkirmishSe
 	if (game.peaceTimeMinutes != PeaceTime::kOff)
 	{
 		info.rulesSummary += (info.rulesSummary.empty() ? u"" : u"; ") + PeaceTime::label() + u": " + PeaceTime::choiceText(game.peaceTimeMinutes);
+	}
+	if (game.scaleCommandPoints)
+	{
+		info.rulesSummary += (info.rulesSummary.empty() ? u"" : u"; ") + CommandPointScalingRule::label() + u": " + CommandPointScalingRule::choiceText(true);
 	}
 	// lane UBER-1: the Uber performance mode is on the load screen too, so nobody is surprised the game is not the original's simulation
 	if (game.simulationProfile == SimulationProfile::Uber)

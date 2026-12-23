@@ -370,8 +370,9 @@ void TacticalCamera::calcCameraConstraints()
 	{
 		return;
 	}
+	m_constraintBoundary = m_logic->activeBoundary();
 	float maxX = 0.0f, maxY = 0.0f;
-	if (!m_logic->terrain()->getExtent(0, maxX, maxY))
+	if (!m_logic->getActiveExtent(maxX, maxY)) // RW 0x489381: TheTerrainLogic vslot 0x20, the active boundary
 	{
 		return;
 	}
@@ -475,6 +476,50 @@ void TacticalCamera::lookAt(const Coord3D &world)
 	}
 	setCameraTransform();
 	// Retail jumps do not traverse the old view; both render endpoints must be the new pose, even between client frames.
+	snapInterpolation();
+	if (m_jumpHandler)
+	{
+		m_jumpHandler();
+	}
+}
+
+void TacticalCamera::setLocation(const Coord3D &world, float angle, float pitch, float height)
+{
+	// ZH View::setLocation (bookmark restore, LookAtXlat CMSG_META_VIEW_VIEW1..8): apply position, ground level,
+	// angle, pitch and height atomically before rebuilding the view, snapping interpolation, and notifying the
+	// jump handler once with the complete restored pose.
+	m_pos.x = world.x;
+	m_pos.y = world.y;
+	m_pos.z = 0.0f;
+	const float terrain = sampleTerrainHeight(m_pos.x, m_pos.y);
+	if (terrain != m_groundLevel)
+	{
+		m_groundLevel = terrain;
+	}
+	m_angle = normAngle(angle);
+	m_pitch = pitch;
+	if (-kPitchLimit > m_pitch)
+	{
+		m_pitch = -kPitchLimit;
+	}
+	else if (m_pitch > kPitchLimit)
+	{
+		m_pitch = kPitchLimit;
+	}
+	m_heightAboveGround = height;
+	if (m_zoomLimited)
+	{
+		if (m_heightAboveGround < m_minHeight)
+		{
+			m_heightAboveGround = m_minHeight;
+		}
+		if (m_heightAboveGround > zoomOutLimit())
+		{
+			m_heightAboveGround = zoomOutLimit();
+		}
+	}
+	m_constraintValid = false;
+	setCameraTransform();
 	snapInterpolation();
 	if (m_jumpHandler)
 	{
@@ -845,6 +890,12 @@ void TacticalCamera::update(bool uiScrolling, bool gamePaused)
 	{
 		return;
 	}
+	if (m_logic->terrain() && m_logic->activeBoundary() != m_constraintBoundary)
+	{
+		// MAP_SWITCH_BORDER: TerrainLogic::setActiveBoundary ends with TheTacticalView vslot 0x1B8 (RW 0x680EE6 -> 0x48B69F), calcCameraConstraints with the
+		// camera as it is; the client sees the logic's switch at its next frame (S-7665). The next setCameraTransform clamps to the new constraints
+		calcCameraConstraints();
+	}
 	++m_frame;
 	// lane PORT-439: the view's per-frame camera steps (RW 0x48A953's branches); the focal-length one is + 0x254 -> RW 0x4866A7
 	updateFocalLength();
@@ -1090,10 +1141,11 @@ std::vector<std::string> TacticalCamera::acceptanceStops()
 
 void DisplayedCameraView::present(int width, int height, double alpha)
 {
-	// the device's applyCamera (lane SMOOTH-1): the eye and target each mixed in float by alpha
+	// the device's applyCamera (lane SMOOTH-1): interpolate the completed client-frame interval
+	// [previous, committed] by alpha so live mid-tick mutations do not jump ahead and snap back at commitFrame().
 	const float a = (float)alpha;
 	auto mix = [a](const Coord3D &p, const Coord3D &q) { return Coord3D{ p.x + (q.x - p.x) * a, p.y + (q.y - p.y) * a, p.z + (q.z - p.z) * a }; };
 	setScreen(width, height);
 	setFov(cam->verticalFov());
-	set(mix(cam->previousEye(), cam->eye()), mix(cam->previousTarget(), cam->target()));
+	set(mix(cam->previousEye(), cam->committedEye()), mix(cam->previousTarget(), cam->committedTarget()));
 }

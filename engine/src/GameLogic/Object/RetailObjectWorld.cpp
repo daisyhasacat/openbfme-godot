@@ -123,7 +123,7 @@ RetailObjectWorld::State::State(ArchiveFileSystem &fs)
 	skip.insert(skip.end(), SkirmishAIStore::blockKeywords().begin(), SkirmishAIStore::blockKeywords().end());
 	for (const char *const *k = SpellStores::blockKeywords(); *k; ++k)
 	{
-		skip.push_back(*k); // SPELL-1: Science, Rank, SpecialPower
+		skip.push_back(*k); // SPELL-1: Science, Rank, SpecialPower, ObjectCreationList; PORT-113: LightPointLevel
 	}
 	// Only replace recording handlers for the selected Living World data mode.
 	// BFME1 campaigns remain explicitly unavailable (S-5017).
@@ -423,6 +423,7 @@ void RetailObjectWorld::endGame()
 	}
 	m_gameLive = false;
 	m_gameMapApplied = false;
+	m_s->m_commands.clearControlBarOverrides(); // the scripts' control bar overrides end with their game (GameLogic::reset RW 0x62D258), whichever world is selected
 	if (m_dirty)
 	{
 		reloadState(); // the next game, and its setup, start from a freshly loaded world

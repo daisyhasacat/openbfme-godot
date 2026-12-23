@@ -21,6 +21,7 @@
 
 #include "GodotDevice/GodotW3DMaterial.h"
 
+#include "GameEngineDevice/W3DDevice/GameClient/W3DGpuPoseData.h"
 #include "Libraries/WWVegas/WW3D2/assetmgr.h"
 #include "Libraries/WWVegas/WW3D2/htree.h"
 #include "Libraries/WWVegas/WW3D2/meshrender.h"
@@ -44,10 +45,12 @@
 #include <godot_cpp/variant/transform3d.hpp>
 
 #include <atomic>
+#include <cmath>
 #include <cstdint>
 #include <chrono>
 #include <condition_variable>
 #include <functional>
+#include <limits>
 #include <map>
 #include <set>
 #include <memory>
@@ -192,6 +195,20 @@ public:
 	void set_shadow_receiving(bool enabled) { ShadowReceiving = enabled; }
 	// Engine-wide, set with the w3d_shadow global (object_shadows.gd): while no shadow map is drawn, casters are pose-culled like any instance.
 	static void set_shadow_maps_enabled(bool enabled) { ShadowMapsEnabled = enabled; }
+	// Engine-wide world-space frustum expansion (SAGE units) for pose-culling shadow casters while ShadowMapsEnabled is true.
+	// Negative or non-finite values keep every off-screen shadow caster posed unconditionally (the default, -1.0).
+	static void set_shadow_pose_margin(double margin)
+	{
+		if (std::isfinite(margin) && margin >= 0.0 && margin <= (double)std::numeric_limits<float>::max())
+		{
+			ShadowPoseMargin = (margin == 0.0) ? 0.0f : (float)margin;
+		}
+		else
+		{
+			ShadowPoseMargin = -1.0f;
+		}
+	}
+	static double get_shadow_pose_margin() { return (double)ShadowPoseMargin; }
 	// lane MAPCAST-1: retail's shadow mapping (GlobalData + 0x62, ShadowLOD High / UltraHigh): the kind-2 casters join the shadow batches. A change makes
 	// every instancer pack its shadow batches again on its next frame (an instancer without automatic updates too)
 	static void set_retail_shadow_mapping(bool enabled)
@@ -224,6 +241,11 @@ public:
 	void set_time_scale(double scale) { TimeScale = scale; }
 	void set_worker_threads(int count);
 	int get_worker_threads() const { return Workers; }
+	// Presentation only (issue #622 / UBER Phase U2): evaluate eligible skeletal animation poses on the GPU via a
+	// RenderingDevice compute shader writing directly into w3d_palette. Automatically falls back to CPU on headless /
+	// Compatibility or for clips/instances using dynamic visibility/fade, step keys, bone spins, or sorted draws.
+	void set_gpu_skinning(bool enabled);
+	bool get_gpu_skinning() const { return GpuSkinning; }
 	// lane PERF-3 (presentation only): instances whose bounds lie outside the current camera's frustum are not posed; their pose stays pending and is
 	// evaluated in the first update that sees them (and by the bone queries below). Culled instances are omitted from the shared MultiMesh buffers.
 	// The existing S-1730 conservative sphere is used for both pose and draw culling. Off by default; additional views must supply their frustum or leave culling disabled.
@@ -324,6 +346,9 @@ private:
 		AABB Box;                       // lane GPUPERF-2: the drawn instances' spheres in the instancer's space (the MultiMeshes' and the shadows' box)
 		bool Rigid = false;             // the mesh is rigid (INSTANCE_CUSTOM.w carries the pivot)
 		uint64_t PackedEpoch = 0;       // lane GPUPERF-2: the InView computation the buffer was packed with (0: none)
+		bool ShadowBoxValid = false;    // ShadowMM already has its culled custom_aabb for the current DrawCulling state
+		std::vector<std::uint32_t> SortBoneChain; // #622: root-to-bone ancestor chain for sorted-draw depth without full CPU pose
+		bool SortBoneChainValid = false;
 	};
 	struct Model
 	{
@@ -376,12 +401,16 @@ private:
 		bool Removed = false;                 // remove_instance: skipped by the pose and buffer passes
 		float Opacity = 1.0f;                 // set_instance_opacity (lane PROJ-2)
 		bool PoseStale = true;                // SMOOTH-1: the pose inputs changed since the last evaluation (clip-driven instances follow GlobalTime)
-		// Bone motion uses the palette; instance buffers depend only on these
-		// pose channels (and transparent sorting, handled at model level).
-		std::vector<std::uint8_t> BufferVisibility;
-		std::vector<float> BufferFade;
-		std::vector<Vector3> BufferSortOrigins;
-		bool DrawStateChanged = true;
+		bool GpuPosed = false;                // #622: latest pose matrices live in GPU PaletteRD rather than CPU PaletteImage
+		bool CpuPoseValid = false;            // #622: CPU Pose.Transform holds the latest evaluated pose (false after GPU evaluation until queried)
+		bool HasLastGpuJob = false;           // #622: LastGpuJob holds the most recent GPU compute dispatch for this instance
+		std::uint64_t GpuDispatchedEpoch = 0u;
+		W3DGpuPoseJob LastGpuJob;
+		const HAnimClass *LastGpuAnim0 = nullptr;
+		const HAnimClass *LastGpuAnim1 = nullptr;
+		const W3DGpuClipEntry *LastGpuVisClip0 = nullptr;
+		const W3DGpuClipEntry *LastGpuVisClip1 = nullptr;
+		float LastGpuVisPct = -1.0f;
 		bool QueryPosePending = false;        // deduplicates bone-query evaluations until a baseline model consumption trigger
 		float ShareDelta = -1.0f;             // lane PERF-HD: set_instance_pose_share (< 0: never shares)
 		int ShareLeader = -1;                 // lane PERF-HD: the instance whose pose and palette block this one is drawn with this frame (-1: its own)
@@ -408,13 +437,16 @@ private:
 	void rebuild_layout();
 	void evaluate_pose(Instance &inst) const;
 	void evaluate_animation_pose(Instance &inst) const; ///< the animation part of evaluate_pose (lane COMBAT-4 adds the bone spins after it)
-	bool write_palette(const Instance &inst);
+	float resolve_clip_frame(const Instance &inst) const;
+	bool try_prepare_gpu_pose(Instance &inst, const Model &m, W3DGpuPoseJob &outJob);
+	void sync_gpu_pose_bank();
+	void write_palette(const Instance &inst);
 	void write_buffers();
 	// lane GPUPERF-2: draw culling. cull_frustum gathers the camera planes (false without a camera: nothing is culled); compute_in_view marks every live
 	// instance whose sphere meets them; pack_draw writes d's buffer from d.Order (minus the culled ones while culling) with the MultiMeshes' boxes
 	bool cull_frustum(std::vector<Plane> &planes, Transform3D &nodeXf) const;
 	void compute_in_view(const std::vector<Plane> &planes, const Transform3D &nodeXf);
-	void pack_draw(Model &m, DrawItem &d);
+	void pack_draw(Model &m, DrawItem &d, bool updateShadow = true);
 	void cull_draws(); // frame_pre_draw
 	const HAnimClass *resolve_clip_cached(Model &m, const std::string &name);
 	void allocate_palette(Instance &inst);   // SMOOTH-1: a block of the palette for one instance (a free block of the size, else the end)
@@ -448,6 +480,7 @@ private:
 	void movement_present();
 	bool ShadowReceiving = false;
 	static inline bool ShadowMapsEnabled = false;
+	static inline float ShadowPoseMargin = -1.0f;   // < 0: keep every off-screen shadow caster posed unconditionally
 	static inline bool RetailShadowMapping = false; // lane MAPCAST-1
 	static inline int ShadowMappingEpoch = 0;       // lane MAPCAST-1: bumped by set_retail_shadow_mapping
 	int SeenMappingEpoch = 0;                       // lane MAPCAST-1: the epoch this instancer's shadow batches were packed for
@@ -487,6 +520,7 @@ private:
 	int PaletteDirtyRow1 = -1;                   // inclusive; empty when row1 < row0
 	int PaletteRowsUploaded = 0;
 	std::vector<std::uint8_t> PaletteDirtyMap;   // lane PERF-HD: per palette row, changed since the last upload
+	std::vector<std::uint8_t> PaletteUploadedMask; // #622: per palette row uploaded from CPU this frame (when !PaletteUploadFull)
 	bool PaletteUploadFull = false;
 	double PosedTime = -1.0;                     // GlobalTime of the last evaluation of clip-driven instances
 	bool HaveLastCamera = false;
@@ -502,6 +536,18 @@ private:
 	int PaletteUploads = 0; // full palette texture uploads in the last update
 	int BufferUploads = 0; // MultiMesh uploads whose packed contents changed
 	int PoseEvaluations = 0, BufferWrites = 0;   // stats of the last update: instances posed, models rewritten
+	bool GpuSkinning = true;                     // #622: GPU compute pose evaluation (active when PaletteOnRd && !GpuPoseFailed)
+	bool GpuPoseFailed = false;                  // #622: render-thread compute setup failed; permanently falls back to CPU with warning
+	W3DGpuPoseBank GpuBank;                      // #622: baked hierarchies & clips for GPU compute skinning
+	std::uint64_t GpuBankUploadedVersion = 0u;   // #622: last GpuBank.version() enqueued to PaletteQueue
+	std::size_t GpuUploadedPivots = 0u;          // #622: element count already synced to render-thread pivots SSBO
+	std::size_t GpuUploadedClips = 0u;           // #622: element count already synced to render-thread clips SSBO
+	std::size_t GpuUploadedSamples = 0u;         // #622: element count already synced to render-thread samples SSBO
+	std::vector<size_t> CpuStaleScratch;         // #622: per-frame CPU-fallback pose indices
+	std::vector<size_t> GpuStaleScratch;         // #622: per-frame GPU-evaluated pose indices
+	std::vector<W3DGpuPoseJob> GpuJobsScratch;   // #622: packed 48B compute jobs for the current frame
+	std::uint64_t GpuUpdateEpoch = 0u;           // #622: monotonically increments each update_now() to deduplicate restore jobs
+	int GpuPoseEvaluations = 0;                  // #622: instances posed on GPU in the last update
 
 	double GlobalTime = 0.0;
 	ShellSceneEffects ShellEffects;
@@ -544,6 +590,7 @@ private:
 	Transform3D CullNodeXf;
 	uint64_t InViewEpoch = 0;                    // counts compute_in_view (a draw packed with an older one is checked again)
 	int DrawCulled = 0;                          // instance slots left out of the draw lists by the last compaction
+	int64_t ShadowBufferWrites = 0;              // cumulative ShadowMM->set_buffer calls across write_buffers and cull_draws
 	double CullMs = 0.0;
 	std::vector<int> PackScratch;
 	int PoseCulled = 0;                          // instances whose pose the last update left pending (outside the frustum)

@@ -173,12 +173,18 @@ void WindowManager::init()
 	}
 }
 
+bool WindowManager::hasActiveGadgets() const
+{
+	return m_gadgetLayer != nullptr && m_gadgetLayer->hasActiveContent();
+}
+
 void WindowManager::update(int elapsedMs)
 {
 	// WindowManager::update, retail 0x0046E850 (WindowManager_update.cpp)
 	if (m_pendingShellPop)
 	{
 		m_pendingShellPop = false;
+		markVisualDirty();
 		if (m_shell)
 		{
 			m_shell->pop();
@@ -197,6 +203,11 @@ void WindowManager::update(int elapsedMs)
 		m_windowsDirty = false;
 		loadPendingWindows();
 		m_focusDirty = true;
+		markVisualDirty();
+	}
+	if (m_focusDirty)
+	{
+		markVisualDirty();
 	}
 	refreshFocus();
 	m_lastElapsedMs = elapsedMs; // lane UI-4
@@ -212,10 +223,18 @@ void WindowManager::update(int elapsedMs)
 	m_inAptUpdate = true;
 	m_lastAptSteps = m_apt->update(elapsed);
 	m_inAptUpdate = false;
+	if (m_lastAptSteps > 0)
+	{
+		markVisualDirty();
+	}
 	runComponentInits();
 	if (m_gadgetLayer)
 	{
 		m_gadgetLayer->update(elapsed);
+		if (m_gadgetLayer->hasActiveContent())
+		{
+			markVisualDirty();
+		}
 	}
 	if (!m_updateListeners.empty())
 	{
@@ -407,8 +426,10 @@ bool WindowManager::hideAptWindow(int index)
 	if (AptSpriteInst *root = levelRoot(index))
 	{
 		root->visible = false;
+		m_apt->markVisualDirty();
 	}
 	m_windows[index].flags = (std::uint8_t)(m_windows[index].flags | APTWIN_HIDDEN);
+	markVisualDirty();
 	return true;
 }
 
@@ -460,8 +481,10 @@ bool WindowManager::showAptWindow(int index)
 	if (AptSpriteInst *root = levelRoot(index))
 	{
 		root->visible = true;
+		m_apt->markVisualDirty();
 	}
 	m_windows[index].flags = (std::uint8_t)(m_windows[index].flags & ~APTWIN_HIDDEN);
+	markVisualDirty();
 	return true;
 }
 
@@ -820,6 +843,8 @@ bool WindowManager::setAptVisible(int level, const std::string &path, bool visib
 		return false;
 	}
 	inst->visible = visible;
+	m_apt->markVisualDirty();
+	markVisualDirty();
 	return true;
 }
 
@@ -870,6 +895,8 @@ bool WindowManager::setAptFieldText(int level, const std::string &path, const st
 	}
 	field->text = text;
 	field->textAssigned = true;
+	m_apt->markVisualDirty();
+	markVisualDirty();
 	return true;
 }
 
@@ -878,6 +905,10 @@ bool WindowManager::setAptFieldText(int level, const std::string &path, const st
 void WindowManager::setAptText(const std::string &name, const std::string &text)
 {
 	TextRecord &r = m_texts[name];
+	if (!r.set || r.text != text)
+	{
+		markVisualDirty();
+	}
 	r.text = text;
 	r.set = true;
 	if (r.listener)
@@ -895,6 +926,10 @@ void WindowManager::bindAptText(const std::string &name, const std::string &defa
 		if (r.text.empty())
 		{
 			r.text = defaultText;
+			if (!defaultText.empty())
+			{
+				markVisualDirty();
+			}
 		}
 		r.listener(r.text);
 	}
@@ -1074,6 +1109,7 @@ void WindowManager::runComponentInits()
 			continue;
 		}
 		m_componentRecords[i].initPending = false;
+		markVisualDirty();
 		// lane RULES-1: RW 0x814BEC takes the name at the render that calls `_Init`: the clip variable `_WindowId` when it is set (RW 0x81560E), else the
 		// leaf of the instance's path at that moment (RW 0x8155A7). A placeholder its movie renamed after the placement is seen under the new name:
 		// MpGameSetup.apt's rule rows set `_name` to "RuleComboBox_" / "RuleCheckBox_" + the row (constants of MpGameSetup.const), the names
@@ -1220,6 +1256,7 @@ void WindowManager::updateTooltip()
 			m_tooltipLabel.clear();
 			m_tooltipText.clear();
 			m_services.setCursorTooltip(std::string());
+			markVisualDirty();
 		}
 		return;
 	}
@@ -1228,6 +1265,7 @@ void WindowManager::updateTooltip()
 		return;
 	}
 	m_tooltipPath = name;
+	markVisualDirty();
 	std::string label;
 	auto it = m_tooltips.find(name);
 	if (it != m_tooltips.end())
@@ -1477,11 +1515,19 @@ void WindowManager::setAptImage(const std::string &name, const std::string &mapp
 {
 	if (mappedImage.empty())
 	{
-		m_images.erase(name);
+		if (m_images.erase(name) > 0)
+		{
+			markVisualDirty();
+		}
 	}
 	else
 	{
-		m_images[name] = mappedImage;
+		auto it = m_images.find(name);
+		if (it == m_images.end() || it->second != mappedImage)
+		{
+			m_images[name] = mappedImage;
+			markVisualDirty();
+		}
 	}
 }
 

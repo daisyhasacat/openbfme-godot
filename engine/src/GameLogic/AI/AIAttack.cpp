@@ -25,6 +25,7 @@
 #include "GameLogic/Combat/ObjectWeapons.h"
 #include "GameLogic/System/InvisibilityManager.h"
 #include "GameLogic/GameLogic.h"
+#include "GameLogic/ScriptEngine/ScriptEngine.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Object/Object.h"
@@ -64,6 +65,12 @@ void setStatusBit(Object &o, int bit, bool on)
 bool victimGone(const Object *victim)
 {
 	return !victim || !CombatQueries::isAlive(*victim);
+}
+
+bool victimGoneOrFleeing(const Object *victim)
+{
+	static const int kFleeOffMap = CombatNames::status("FLEE_OFF_MAP");
+	return victimGone(victim) || victim->testStatus((unsigned)kFleeOffMap);
 }
 
 // RW 0x644FD0 (two SSE loops, the same as the movers use)
@@ -374,9 +381,12 @@ StateReturnType AIAttackState::update()
 	if (m_isAttackingObject)
 	{
 		Object *victim = machine().goalObject();
-		// RW 0x751285 (BFME2 0x74F81B): a victim that is FLEE_OFF_MAP (status 0x32) counts as gone. What retail does with a gone victim (AI vslot 0x240, then
-		// the inner machine runs on unless ARMY_OF_DEAD) is stop S-583; the port's ZH handling below is kept
+		// RW 0x00751272..0x0075128E, 0x00751438..0x00751459, 0x007515C8..0x007515DC / BFME2 0x0074F758 (RVA 0x0034F758, tier A):
+		// when the victim is null, effectively dead, or FLEE_OFF_MAP (status 0x32), notifyVictimIsDead (AI vslot 0x240);
+		// ARMY_OF_DEAD returns STATE_SUCCESS, otherwise keep driving m_attackMachine (so HordeSquishState crush chaining,
+		// FinishAttackOnceStarted, AIMeleeReAcquireState, and AIChargeTargetState complete naturally) with sleep clamped to STATE_CONTINUE.
 		static const int kFleeOffMap = CombatNames::status("FLEE_OFF_MAP");
+		static const int kArmyOfDead = CombatNames::kindOf("ARMY_OF_DEAD");
 		if (victimGone(victim) || victim->testStatus((unsigned)kFleeOffMap))
 		{
 			// a lone unit fighting a horde moves on to the next member while the horde lives
@@ -388,7 +398,20 @@ StateReturnType AIAttackState::update()
 			else
 			{
 				a.notifyVictimIsDead();
-				return STATE_SUCCESS; // my, that was easy
+				if (kArmyOfDead >= 0 && source.isKindOf((unsigned)kArmyOfDead))
+				{
+					return STATE_SUCCESS;
+				}
+				StateReturnType status;
+				{
+					KeptSubMachines<AIStateMachine>::Run run(m_keptMachines); // a FinishAttackOnceStarted shot or charge fire can exit this state re-entrantly
+					status = m_attackMachine->updateStateMachine();
+				}
+				if (status > STATE_CONTINUE)
+				{
+					status = STATE_CONTINUE;
+				}
+				return status;
 			}
 		}
 		// lane ATKSTATE-1a, RW 0x7512C6 (BFME2 0x74F82A .. 0x74F8A7): a victim that is no enemy now, that was an enemy at onEnter (+ 0x49), on an attack whose AI's
@@ -699,9 +722,10 @@ StateReturnType AIAttackApproachState::onEnter()
 	Object *victim = victimOf(machine());
 	m_ownerPosition = *source.getPosition(); // lane APPROACHGIVEUP-1: RW 0x74E6CE stores + 0x58 first (BFME2 decomp onEnter m_ownerPosition)
 	m_waiting = false; // RW 0x74E6CE clears + 0x71 before its first return
-	if (m_att->isAttackingObject() && victimGone(victim))
+	// RW 0x0074E711..0x0074E718 -> 0x0074E9D5 / BFME2 0x0074CD3A: dead or FLEE_OFF_MAP target fails approach cleanly
+	if (m_att->isAttackingObject() && victimGoneOrFleeing(victim))
 	{
-		return STATE_SUCCESS; // already killed the victim
+		return STATE_FAILURE;
 	}
 	m_prevVictimPos = Coord3D{ 0.0f, 0.0f, 0.0f };
 	m_approachFrame = a.frame() >= kMinRecomputeFrames ? a.frame() - kMinRecomputeFrames : 0u;
@@ -768,10 +792,9 @@ StateReturnType AIAttackApproachState::update()
 {
 	AIUpdateInterface &a = ai();
 	Object *victim = victimOf(machine());
-	if (m_att->isAttackingObject() && victimGone(victim))
+	if (m_att->isAttackingObject() && victimGoneOrFleeing(victim))
 	{
 		a.notifyVictimIsDead();
-		a.setCurrentVictim(nullptr);
 		return STATE_FAILURE;
 	}
 	if (victim)
@@ -933,7 +956,7 @@ StateReturnType AIAttackAimState::update()
 	// (B1 conditions of 0x66; the melee machine's 0xE1)
 	ObjectWeapons *w = weaponsOf(machine());
 	Object *victim = victimOf(machine());
-	if (w && w->hasAnyWeapon() && !(m_att->isAttackingObject() && victimGone(victim)) && !AttackVictimInRange(machine()))
+	if (w && w->hasAnyWeapon() && !(m_att->isAttackingObject() && victimGoneOrFleeing(victim)) && !AttackVictimInRange(machine()))
 	{
 		if (ai().isImmobile())
 		{
@@ -1299,6 +1322,7 @@ StateReturnType AIDeadState::onEnter()
 		return std::make_pair(clear, set);
 	}();
 	obj.clearAndSetModelConditionFlags(masks.first, masks.second);
+	obj.logic().scriptEngine().notifyOfObjectCreationOrDestruction(); // lane SKIRMISH-VALUE: RW 0x748A60 (the onEnter) .. 0x748AD1 -> RW 0x603300
 	const CombatNames::Status &st = CombatNames::statuses();
 	obj.setStatus((unsigned)st.isAttacking, false);
 	obj.setStatus((unsigned)st.isFiringWeapon, false);

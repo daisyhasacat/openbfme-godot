@@ -371,15 +371,12 @@ Once snapshots exist, a rejoin doesn't need frame 0:
   dropped. Its block is skipped by size, which is retail's own patch rule
   (ZH `Object::xfer`). Every dropped thing is listed in a load report on
   screen. **A missing mod** is a refusal that names the mod and its hash.
-- **SDK extension state:** a namespaced module or system writes its own
-  blocks, named `<ns>:<name>`, with its own (earliest, current) version
-  bytes. Those versions are declared in the mod's manifest, and the identity
-  carries them. A Luau simulation script's state is serialized by the
-  runtime in creation-counter order (ARCH-1's deterministic iteration). The
-  same `migrate(oldState, oldVersion)` hook that ARCH-1 proposes for hot
-  reload upgrades an older script state. A namespace that is missing on load
-  is a refusal, never a skip, because a script's state can't be dropped
-  safely. All of this is SDK-2's work, with this framework under it.
+- **SDK extension state:** if a future extension SDK adds namespaced modules or
+  systems, each writes its own blocks named `<ns>:<name>` with its own
+  (earliest, current) version bytes declared in the mod's manifest and included
+  in the identity. A namespace missing on load is a refusal, never a skip,
+  because extension state cannot be dropped safely. *(An earlier Luau SDK-2
+  prototype is archived at tag `archive/luau-2026-12`; see `docs/MODS.md`.)*
 - **Retail-format saves never carry mod or SDK state** (PLAN). A modded
   game's retail export, if it is ever built, is refused when SDK extensions
   are active.
@@ -487,7 +484,7 @@ Sizes are in lanes (one implementation pass plus review), as in the ROADMAP.
 | **SAVE-6** | **The version discipline:** the `current` bump rule in review, T7's archive of release saves on the CI hosts, and the old-build catch-up converter (if D8 says yes). | 1 | SAVE-4, first release with snapshots |
 | **SAVE-7** | **Retail import:** retail-dialect reads for every block the inventory lists, the skip report for unported state, and campaign and skirmish first (WotR when it exists). | 3-6 | SAVE-A0, SAVE-4, the logic port's coverage |
 | **SAVE-8** | **Retail export (optional):** retail-dialect writes, checked by retail loading our files on Windows. | 2-4 | SAVE-7, D4, the owner's desktop |
-| (SDK-2) | Mod and SDK state in saves, per namespace (ARCH-1's SDK-2 owns it) | +0.5 | SAVE-4 |
+| (Future SDK) | Mod/extension state in saves, per namespace (earlier Luau SDK-2 prototype archived at `archive/luau-2026-12`) | +0.5 | SAVE-4 |
 
 Recommended order: **SAVE-2 and SAVE-A0 now**, side by side. SAVE-2 gives
 players saves this month and costs about one lane. SAVE-A0 is research only.
@@ -802,7 +799,10 @@ and review counts describe those runs, not fixed counts for every build.
     TheTaintManager's grid in retail's `CHUNK_TaintManager` layout (RW 0xAD4B80 / 0xAD50B0 / 0xAD57E0, versions (1, 1), (1, 1), (1, 2) per cell); a
     version 1 trailer loads every cell neutral (the builds before it never painted the grid). Hash section "taint manager", present while a cell is painted.
   - `obfme:Economy`: the GameData settings' hash checked, the game context, the TerrainResourceManager in retail's DoXfer layout (RW 0x75C7AE, (1, 3))
-    plus the complete flags retail drops (S-4253).
+    plus the complete flags retail drops (S-4253). Native version 4 marks a grid rebuilt by a boundary switch, including a return
+    to boundary zero. It stores the blocked count and index hash after the cells and before the trailer. The loader validates the saved cell
+    size against PartitionCellSize and restores the mask sampled at switch time. Unswitched grids keep the original format and
+    use TerrainResourceCellSize with the startup map mask.
   - `obfme:CreateAHero`: retail's record (RW 0x80B4F5, (1, 8)) per player with the game's validity and flags, and the choices (S-4255).
   - `obfme:TerrainTrees`: the records changed since the START in retail's record layout (RW 0x680753, (1, 2)); the client's tree events are not
     saved (S-4252).
@@ -1011,6 +1011,7 @@ blocks). The three can run in parallel: their blocks do not overlap, and each bl
 | MODGAP-2 | part of `obfme:Objects` | part of "objects" | `CivilianSpawnUpdate::xfer` (OpenBFME version 3): `UpdateModule::xfer` plus the randomized spawn interval. Versions 1 and 2 retain the constructor interval and saved wake schedule. Version 2 has only the update block. Version 1 is the pre-port `UnportedUpdateModule` shell (`UpdateModule::xfer` + `m_calls`): reads/drops `m_calls`. `CivilianSpawnCollide::xfer` (version 1): `BehaviorModule::xfer` (same layout as `UnportedBehaviorModule`) |
 | MODGAP-2 | part of `obfme:Objects` | part of "objects" | `ShipSlowDeathBehavior::xfer` (OpenBFME version 2): `SlowDeathBehavior::xfer`, `m_pitchRate`, `m_rollRate`. Version 1 is the pre-port `UnportedUpdateModule` shell (`UpdateModule::xfer` + `m_calls`): reads/drops `m_calls` and zeroes rates |
 | MODGAP-2 | part of `obfme:Objects` | part of "objects" | `WallUpgradeUpdate::xfer` (RW 0x008AE96E, OpenBFME version 2): `UpdateModule::xfer`, `m_attachedObjectID`, `m_countdown`, `m_firstScan`, `m_postCountdown`. Version 1 is the pre-port `UnportedUpdateModule` shell (`UpdateModule::xfer` + `m_calls`): reads/drops `m_calls` and resets fields to defaults |
+| PORT-206 | part of `obfme:Objects` | part of "objects" | `WeaponBonusUpgrade::xfer` (RW 0x8B980D, OpenBFME version 2): `UpgradeModule::xfer`. Version 1 is the pre-port `UnportedBehaviorModule` shell (`BehaviorModule::xfer` only): loads un-executed |
 | SAVE-4b | `obfme:Combat`, `obfme:SellList`, `obfme:Experience`, `obfme:Invisibility`, `obfme:DamageOverTime` | "combat", "sell list", "experience", "invisibility", "damage over time" | the invisibility manager's state changes every frame even without objects (seen by the core test) |
 | SAVE-4c | `obfme:Partition` | "partition manager" | the trees' link order is state |
 | SAVE-4c | `obfme:Emotions` | "emotion system" | the scary / hero list in order |
@@ -1020,6 +1021,7 @@ blocks). The three can run in parallel: their blocks do not overlap, and each bl
 | SAVE-4d | `obfme:ScriptEngine` | "script engine" | flags, counters, timers, completed and sequential scripts, the Lua state, the acquired-science queues' cursors (the players' notice history is saved by obfme:Players) |
 | SAVE-4d | `obfme:Victory`, `obfme:Weather`, `obfme:Economy`, `obfme:CreateAHero`, `obfme:TerrainTrees`, `obfme:LargeGroupAudio`, `obfme:Taint` | "victory", "weather", "economy", "create-a-hero", "terrain trees", "large group audio", "taint" | the weather changes every frame (seen by the core test); the economy's settings part is configuration (declare it rebuilt), its context and terrain resource cells are state |
 | SAVE-4d | `obfme:ScriptEngine` | "script engine" | flags, counters, timers, completed and sequential scripts, the acquired-science queues' cursors (the players' notice history is saved by obfme:Players); Lua client state is not saved |
+| PORT-113 | part of `obfme:Players` | `Player::xfer` | version 4 (also present in version 5 before AI team seconds): `LightPointTracker::xfer` (RW + 0x338) after v3's AIPlayer repair queue; versions 1..3 call `m_lightPoints.reset()` |
 | SAVE-4d | `obfme:Victory`, `obfme:Weather`, `obfme:Economy`, `obfme:CreateAHero`, `obfme:TerrainTrees`, `obfme:LargeGroupAudio` | "victory", "weather", "economy", "create-a-hero", "terrain trees", "large group audio" | the weather changes every frame (seen by the core test); the economy's settings part is configuration (declare it rebuilt), its context and terrain resource cells are state |
 
 Every lane also checks the state its subsystems keep **outside** the hash that a later frame reads (SAVES.md
@@ -1182,6 +1184,16 @@ Written only once a threat question armed the cache, so games without UNIT_THREA
 | `Team.cpp` | Team | 5 (written with an armed cache) | the cached threat (real, + 0x120) and its deadline frame (unsigned, + 0x124), retail Team::xfer RW 0x7A5C06's order | versions 1 to 4: 0, 0 |
 | `Object.cpp` | Object | 3 (written with an armed cache) | the deadline frame (unsigned, + 0x468) and the cached threat (real, + 0x464), BFME2 1.06's order (ObjectDoXfer.cpp:715-716); RotWK's RW 0x697F28 does not save them (S-7184) | versions 1 and 2: 0, 0 |
 
+### Snapshot gaps found by the crc/xfer audit
+
+Fields the state hash (`crc`) hashes but the class's `xfer` did not save: a snapshot holding them loaded with another state hash, and `openbfme_peer --load-save` refused it. Each new version is written only when the state exists (BFME2CAMP1's rule above).
+
+| Where | Block / class | Version | Field (type) | An older save loads with |
+|---|---|---|---|---|
+| `AIMoveSnapshot.cpp` | Locomotor | 2 (written while calcPreferredHeight RW 0x5E5D9A holds an attack height state; the crc hashes it for SURFACE_RELATIVE_HEIGHT and ABSOLUTE_HEIGHT locomotors) | the attack height state (int 0..2, + 0x9C; another value refuses the load), after the maintain position | version 1: 0 |
+| `GarrisonContain.cpp` | GarrisonContain (and the classes built on it: the horde and slaughter garrisons; TunnelContain shares the xfer but never sets them, its own removeAllContained does not search) | 3 (written once removeAllContained's exit search RW 0x87B3EC set them: the point not zero by its bits, or valid) | the exit rally point (coord, + 0x9D0) and its validity (bool, + 0x9DE), after the next exit frame | versions 1 and 2: the zero point, not valid |
+| `OpenContainRuntime.cpp` | OpenContain | not yet (known gap) | the rally point (coord) and its flag (bool), hashed by the crc but not saved: unreachable while S-4320 is open (setRallyPoint has no caller in the game). Whoever wires S-4320 adds them here as a new version written once a rally point exists | - |
+
 ### BFME2CAMP1: the campaign, tutorial and rebuild-hole state (lane BFME2CAMP1, PR #137)
 
 Every new field is versioned, and a block writes its new version only when the state it adds exists: games without that state keep their old bytes and hashes. Every older version loads, with the new field at its default.
@@ -1191,13 +1203,16 @@ Every new field is versioned, and a block writes its new version only when the s
 | Save header (`SaveGameFile`) | header | 4 | `campaignCarryover` (string: `CampaignCarryover::State::serialize`, "" for none); refused in a skirmish save or when it does not parse | versions 1 to 3: "" (no carry-over step at the mission's start) |
 | `GameLogicSnapshot.cpp` | obfme:GameLogic | 3 (written with a buildability override or a carry-over state) | the script buildability overrides (count; each: template name string, status int 0..3); the campaign carry-over state (bool present; the serialized state string) | versions 1 and 2: no overrides, no carry-over state |
 | `GameLogicSnapshot.cpp` | obfme:GameLogic | 6 (written only when the hero experience sharing switch is off; PORT-301, #351) | `m_heroExperienceSharing` (bool, GameLogic + 0x9F, after version 5's rank level limit) | versions 1 to 5: true (RW 0x62D299's default) |
+| `GameLogicSnapshot.cpp` | obfme:GameLogic | 8 (written only when a script switched the active boundary; MAP_SWITCH_BORDER; version 7 is the scripts' control bar overrides, written with them: count, then per override slot int, set name, button name) | the active boundary (int, TheTerrainLogic + 0x3C, retail's TerrainLogic::xfer RW 0x683FDF; kept on GameLogic), after version 6's switch; a load calls setActiveBoundary with it (RW 0x684000) before the partition, shroud and economy blocks load into the grids it sizes, and refuses a boundary the map lacks; hashed as the section "active boundary" only while it is not 0 | versions 1 to 7: boundary 0 (a load into a switched game switches back); version 7 with overrides is refused |
 | `SpecialAbilityModules.cpp` | WeaponFireSpecialAbilityUpdate | 2 (#322) | none new: the weapon is made in the constructor (RW 0x895D98); the CRC pass returns after the version (RW 0x895C9F) | version 1: loads as before |
 | `HeroAbilityModules.cpp` | ShareExperienceBehavior | 2 (#351) | the version and the base xfer only (RW 0x8E3BB1); the port's share counter is no longer written | version 1: its counter is read and dropped |
 | `Object.cpp` | Object | 2 | the campaign carry-over bit (bool, Object + 0x458 bit 4) | version 1: false |
 | `Team.cpp` | the team prototypes | 2 (written when a prototype names an attack priority set) | each prototype's attack priority set name (string) | version 1: no name |
 | `ScriptEngineXfer.cpp` | the script engine | 5 (always: CASTLEAREA-1's run-time trigger list extent at 4, MODCOMPAT-AI's completed upgrades at 5), 6 (written once a script edited the attack priorities) | the attack priority sets (bool; count; each: name string, default int, the template priorities as name / int pairs) | versions 2 and 3: the table as the map's INI made it |
+| `ScriptEngineXfer.cpp` | the script engine | 11 (written once a team reference exists; S-7771) | the team references of SET_TEAM_REFERENCE (RW + 0x191C4; count; each: side string, name string, team id uint, refused when 0 or not issued by the game) | versions 2 to 10: none
 | `AIUpdateSnapshot.cpp` | AIUpdateInterface | 3 (an area guard or an attack info override), 4 (a team guard) | v3: the area to guard (int, checked against the map's areas), the attack info override (bool + name string); v4: the team to guard (team id) | versions 1 and 2: no area, no override; version 3: no team |
 | `AIUpdateSnapshot.cpp` | AIUpdateInterface | 10 (written when an object guard's object is set) | v8 slot (`uint32_t`, reserved for LOCAL-187 / #522, written as 0), v9 slot (`bool`, reserved for AIRampageState / #501, written as false), then v10 `m_guardObject` (object id, AI + 0x64) | versions 2..9: `m_guardObject = INVALID_ID`; the v8 and v9 slots are read and discarded |
+| `AIUpdateSnapshot.cpp` | AIUpdateInterface | 11 (written when a completed waypoint is set) | the v8 .. v10 fields, then v11 `m_completedWaypoint` (int, AI + 0x13C, -1 none) | versions 2..10: `m_completedWaypoint = -1` |
 | `AIUpdateSnapshot.cpp` | DozerAIUpdate | 3 | the rebuild flag (bool, + 0x4D0) | versions 1 and 2: false |
 | `AIStateMachineSnapshot.cpp` | the AI state machine | 2 (written with a goal squad) | the goal squad (bool; the member ids) | version 1: no squad |
 | `AIGuard.cpp` | the guard machine | 2 (an area guard), 3 (a team guard) | v2: the area (int, checked), its centre (coord) and centre flag (bool), the last area scan frame (uint); v3: the guarded team (team id) | version 1: no area; version 2: no team |
@@ -1205,6 +1220,13 @@ Every new field is versioned, and a block writes its new version only when the s
 | `RebuildHoleModules.cpp` | RebuildHoleBehavior | 1 (retail version 3's field order, RW 0x886669) | the update module's part; the worker, rebuilt structure and spawner ids (object ids); the frames to wait (uint); the worker and rebuild templates (name strings, a missing one refuses the load); the spawner's active flag (bool); its paid cost (real) | new class: an older save has none |
 
 The headless check (`openbfme_peer --load-save`) starts a campaign mission's save the way a real load does: the header's carry-over (or, for a first mission without one, the campaign's fresh records) and the mission's delayed list.
+
+### CastleBehavior: the castle areas and a paid unpack (lanes CASTLEAREA-1 and BACKLOG2)
+
+| Where | Block / class | Version | Field (type) | An older save loads with |
+|---|---|---|---|---|
+| `CastleModules.cpp` | CastleBehavior | 2 (always) | the castle's areas (count; each: the trigger index, name string and world points as reals) and the objects inside (ids), after the five id lists | version 1: no areas |
+| `CastleModules.cpp` | CastleBehavior | 3 (written once a player paid to unpack the plot, when the crc hashes them; MOD-COMPAT row 9) | the unpack's stored price (real, + 0x4C) and `MSG_CASTLE_UNPACK_EXPLICIT_OBJECT`'s template (name string, + 0x98; an unknown one refuses the load), after the unpack frame | versions 1 and 2: 0 and no template |
 
 ### Developer commands (current implementation)
 

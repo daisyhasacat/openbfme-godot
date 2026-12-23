@@ -15,6 +15,7 @@
 #pragma once
 
 #include "Common/CommandPoints.h"
+#include "Common/LightPointTracker.h"
 #include "Common/Money.h"
 #include "Common/NameKeyGenerator.h"
 #include "Common/PlayerHeroList.h"
@@ -44,6 +45,7 @@ class SpecialPowerTemplate;
 class PlayerEconomyHost;
 class TunnelTracker;
 struct ObjectFilter;
+class SpecialPowerTemplate;
 
 enum PlayerType
 {
@@ -140,12 +142,8 @@ public:
 		m_nameKey = key;
 		m_displayName = displayName;
 	}
-	void setPlayerType(PlayerType type, bool skirmish)
-	{
-		m_type = type;
-		m_skirmish = skirmish;
-		resetAITeamSeconds(); // RW 0x6AA450 deletes the player's AIPlayer (+ 0x2FC) and makes a new one (RW 0x8F7F2B) for a computer player
-	}
+	// RW 0x6AA450 Player::setPlayerType: the type, and the effect of the AI it makes on canBuildUnits (+ 0x358); see Player.cpp
+	void setPlayerType(PlayerType type, bool skirmish);
 	void setMultiplayerStartIndex(int i) { m_mpStartIndex = i; }
 
 	void crc(StateHasher &hasher) const;
@@ -157,7 +155,10 @@ public:
 
 	// ---- lane PROD-1: what production reads of a player ------------------------------------------------------------------------
 	// (the command points are the economy's, lane ECON-1: commandPoints() above, Economy::canAffordCommandPoints for the production checks)
-	// RW 0x6AC856 Player::allowedToBuild's inputs: +0x358 units, +0x359 structures (both true at start) and the set of template ids at +0x720 the scripts forbade
+	// RW 0x6AC856 Player::allowedToBuild's inputs: +0x358 units, +0x359 structures and the set of template ids at +0x720 the scripts forbade. Player::init sets
+	// both true (RW 0x6B03DE / 0x6B03E5); setPlayerType then clears +0x358 for a computer player that gets a plain AIPlayer (campaign computer players, a
+	// skirmish map's own computer sides; RW 0x8F7FB5), a skirmish AI slot keeps it (RW 0x8F3E5C). PLAYER_DISABLE/ENABLE_UNIT_CONSTRUCTION (RW 0x7BBE27 /
+	// 0x7BBEE6) and the save (Player::xfer RW 0x6B2607) write it too
 	void setCanBuildUnits(bool v) { m_canBuildUnits = v; }
 	void setCanBuildBase(bool v) { m_canBuildBase = v; }
 	bool canBuildUnits() const { return m_canBuildUnits; }
@@ -247,8 +248,8 @@ public:
 	std::vector<ObjectID> &hotkeySquad(int n) { return m_hotkeySquads.at((size_t)n); }
 	const std::vector<ObjectID> &hotkeySquad(int n) const { return m_hotkeySquads.at((size_t)n); }
 	// lane INPUT-1 r2: the order mode (RotWK Player + 0x770, set by MSG_CHANGE_ORDERMODE RW 0x77BCA4 -> RW 0x6AAC78): 0 immediate orders, 1 queued
-	// orders (Alt held), 2 the War of the Ring planning. Not in the state hash: stored bookkeeping that
-	// no simulation code reads yet (lane INPUT-1 r4; AiOrdersManager is not ported, S-281); hash it once orders consume it
+	// orders (Alt held), 2 the War of the Ring planning. The script condition PLAYER_IS_IN_PLANNING_MODE (RW 0x7E6091) reads it, so the state hash
+	// takes it when it is not 0 (a mode-0 game keeps its hashes); orders don't consume it yet (AiOrdersManager is not ported, S-281)
 	int orderMode() const { return m_orderMode; }
 	void setOrderMode(int mode) { m_orderMode = mode; }
 
@@ -351,6 +352,20 @@ public:
 	ResourceGatheringManager &resourceGatheringManager() { return m_resourceGathering; }
 	const ResourceGatheringManager &resourceGatheringManager() const { return m_resourceGathering; }
 
+	// PORT-113: the light points of the War of the Ring, the tracker at RW + 0x338 (the points at
+	// + 0x33C, the level indices at + 0x340). Scripts give and take them (actions 351 .. 354), the special powers test and spend them.
+	const LightPointTracker &lightPoints() const { return m_lightPoints; }
+	int getLightPoints() const { return m_lightPoints.getPoints(); } // RW 0x6AA8F4
+	// RW 0x6AB148: the amount goes to the tracker (RW 0x8309E3, a negative one too); then, for a positive amount and a template with a
+	// LightPointsUpSound (+ 0x1A4), that sound is added for this player (RW 0x6AB191 .. 0x6AB1B6)
+	void giveLightPoints(int amount);
+	void spendLightPoints(int cost) { m_lightPoints.subtractPoints(cost); } // RW 0x6AA91D (LightPointCost of a special power)
+	void resetLightPoints() { m_lightPoints.resetPoints(); }               // RW 0x6AA931
+	// RW 0x6AA8FB: true without TheLightPointSystem, else its test (RW 0x830AE3: a power no level names passes, a named one needs its LightPointCost)
+	bool hasLightPointsForSpecialPower(const SpecialPowerTemplate *t) const;
+	// RW 0x6AA939 / 0x6AA957: the level with this name (TheLightPointSystem RW 0x830E63 / 0x830BD5); nothing without the system or for an unknown name
+	void giveLightPointLevel(const std::string &levelName);
+	void removeLightPointLevel(const std::string &levelName);
 	// LOCAL-94: RW 0x6AA671 (Player::repairStructure -> AIPlayer::repairStructure RW 0x8F78EB, DONOR BFME2 0x004F2F66),
 	// RW 0x8F9705 -> RW 0x8F8F68 (AIPlayer::updateBridgeRepair, DONOR BFME2 0x004F418A; findDozer RW 0x8F55FD), and
 	// RW 0x6AA5CA (Player::computeSuperweaponTarget -> AISkirmishPlayer::computeSuperweaponTarget RW 0x8F481C /
@@ -423,6 +438,7 @@ private:
 	int m_orderMode = 0; // lane INPUT-1 r2
 	std::shared_ptr<TunnelTracker> m_tunnelTracker; ///< lane GARRISON-2 (RW + 0x308)
 	ResourceGatheringManager m_resourceGathering; ///< lane LUMBER1 (RW + 0x304)
+	LightPointTracker m_lightPoints;              ///< PORT-113 (RW + 0x338)
 	static constexpr int kMaxStructuresToRepair = 2;              ///< LOCAL-94: RW AIPlayer::MAX_STRUCTURES_TO_REPAIR = 2
 	std::array<ObjectID, kMaxStructuresToRepair> m_structuresToRepair{ INVALID_ID, INVALID_ID }; ///< LOCAL-94: RW AIPlayer + 0x4C
 	ObjectID m_repairDozer = INVALID_ID;                          ///< LOCAL-94: RW AIPlayer + 0x54
