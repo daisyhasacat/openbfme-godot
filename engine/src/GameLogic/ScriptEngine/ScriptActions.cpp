@@ -534,10 +534,11 @@ void ScriptActions::execute(ScriptEngine &engine, const ScriptActionRec &a)
 		}
 		return;
 	}
-	// RotWK's BUILD_BASE_BUILDING is the plot build of ScriptActionsUnits.cpp (RW 0x79A5EC, nothing withdrawn).
-	const Object *buildBase = name == "BUILD_BASE_BUILDING" ? engine.getUnitNamed(param(a, 1).stringValue) : nullptr;
-	if ((name == "BUILD_BASE_BUILDING" && buildBase && buildBase->getTemplate()->bfme1Data()) || name == "BUILD_BASE_BUILDING_IN_SLOT" ||
-		name == "BUILD_BASE_BUILDING_PER_TACTICAL_MARKER" || name == "BUILD_BUILDING_ON_FOUNDATION")
+	// RotWK's BUILD_BASE_BUILDING, BUILD_BASE_BUILDING_PER_TACTICAL_MARKER and BUILD_BUILDING_ON_FOUNDATION are ScriptActionsUnits.cpp's
+	// (RW 0x79A5EC, 0x7C718B, 0x7BDA12): only BFME1 data takes this donor path. BUILD_BASE_BUILDING_IN_SLOT has no RotWK port yet.
+	const bool plotBuild = name == "BUILD_BASE_BUILDING" || name == "BUILD_BUILDING_ON_FOUNDATION";
+	const Object *buildBase = plotBuild || name == "BUILD_BASE_BUILDING_PER_TACTICAL_MARKER" ? engine.getUnitNamed(param(a, plotBuild ? 1 : 3).stringValue) : nullptr;
+	if ((buildBase && buildBase->getTemplate()->bfme1Data()) || name == "BUILD_BASE_BUILDING_IN_SLOT")
 	{
 		// DONOR BFME1 ScriptActionsBuildBase.cpp: current owner, affordability,
 		// construction through the foundation interface, then bind the reference.

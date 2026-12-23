@@ -177,7 +177,7 @@ TEST_CASE("p16 ui: untouched extended skirmish slots persist no hero ID across f
 	REQUIRE(shell.errors().empty());
 	screen = dynamic_cast<AptSkirmish *>(shell.top());
 	REQUIRE(screen);
-	CHECK(wm.setExtern("AptMapPreview::GameMapType", "Strategic"));
+	screen->enterStrategicMode(LivingWorldShellInfo{}); // the mode is the screen's: a set of AptMapPreview::GameMapType does nothing (RW 0x975750)
 	shell.pop();
 	wm.update(16);
 	CHECK(profiles.profileValue(1, "OpenBFMEHeroes") == kSixteenNone);
