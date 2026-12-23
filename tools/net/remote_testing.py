@@ -2,6 +2,7 @@
 """Control unattended test builds through the server's signed administrator API."""
 import argparse
 import json
+import os
 import shlex
 import subprocess
 
@@ -24,7 +25,7 @@ except urllib.error.HTTPError as error:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--host', default='hailey@165.22.13.12')
+    parser.add_argument('--host', default=os.environ.get('OPENBFME_SERVER'), help='user@host of the lobby server (default: $OPENBFME_SERVER)')
     commands = parser.add_subparsers(dest='action', required=True)
     commands.add_parser('list')
     run = commands.add_parser('run')
@@ -34,6 +35,8 @@ def main():
     run.add_argument('--timeout-seconds', type=int, default=600)
     commands.add_parser('cancel').add_argument('run')
     args = parser.parse_args()
+    if not args.host:
+        parser.error('set OPENBFME_SERVER to user@host, or pass --host')
     body = None if args.action == 'list' else {'action': args.action}
     if args.action == 'run':
         body.update(clients=args.clients, map=args.map, frames=args.frames, timeoutSeconds=args.timeout_seconds)

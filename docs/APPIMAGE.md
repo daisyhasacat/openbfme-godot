@@ -84,7 +84,7 @@ x86_64 Linux builder, then invoke it from the Mac over SSH. For Second Age's sma
 server use one build job and low CPU/I/O priority; game assets are not needed:
 
 ```sh
-ssh hailey@165.22.13.12 'cd ~/openbfme-appimage/source && JOBS=1 nice -n 15 ionice -c 3 tools/release/build_appimage.sh'
+ssh "$OPENBFME_BUILD_HOST" 'cd ~/openbfme-appimage/source && JOBS=1 nice -n 15 ionice -c 3 tools/release/build_appimage.sh'
 ```
 
 `build_appimage.sh` downloads checksum-pinned tools, builds the portable native

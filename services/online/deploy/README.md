@@ -1,8 +1,10 @@
 # Second Age online deployment
 
-Host: `hailey@165.22.13.12` (Ubuntu 24.04). Dashboard:
+Host: Ubuntu 24.04. Its address and login are not in this repository: the commands here
+read them from `OPENBFME_SERVER` (`user@host`) in the operator's shell. Dashboard:
 `https://secondage.dev/online/`. Client lobby origin: `https://secondage.dev`.
-The UDP relay advertises `165.22.13.12:7350`; this must remain directly
+The UDP relay advertises the address in `/etc/openbfme-online.env` on the host
+(`OPENBFME_RELAY_PUBLIC=<public IPv4>:7350`; the unit does not start without that file); this must remain directly
 reachable over UDP, independently of Cloudflare's HTTPS proxy.
 
 The existing secondage.dev website, images, videos, accounts and exact
@@ -44,8 +46,8 @@ limits. Normal standalone deployments ignore forwarded headers.
 ## Operation
 
 ```sh
-ssh hailey@165.22.13.12 'sudo systemctl status openbfme-online --no-pager'
-ssh hailey@165.22.13.12 'sudo journalctl -u openbfme-online -n 100 --no-pager'
+ssh "$OPENBFME_SERVER" 'sudo systemctl status openbfme-online --no-pager'
+ssh "$OPENBFME_SERVER" 'sudo journalctl -u openbfme-online -n 100 --no-pager'
 curl --fail https://secondage.dev/healthz
 curl --fail https://secondage.dev/v1/health
 ```

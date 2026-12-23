@@ -1779,6 +1779,7 @@ outside the main menu refuses a new test rather than interrupting its game.
 The administrator can list devices, pair a host and joiner, or cancel a run:
 
 ```sh
+export OPENBFME_SERVER=user@host   # the lobby server; not kept in this repository
 python3 tools/net/remote_testing.py list
 python3 tools/net/remote_testing.py run --clients HOST_ID JOINER_ID \
   --map 'maps/map wor carrock/map wor carrock.map' --frames 1500 --timeout-seconds 600
