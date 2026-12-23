@@ -44,6 +44,16 @@ jobs:
     timeout-minutes: 90
     env:
       CMAKE_BUILD_PARALLEL_LEVEL: '4'
+      # the compiler cache, as pr.yml's msvc job sets it up: without it this build takes over an hour
+      CCACHE_DIR: ${{ github.workspace }}\.ccache
+      CCACHE_MAXSIZE: 2G
+      CCACHE_COMPRESSLEVEL: '6'
+      CCACHE_NOHASHDIR: '1'
+      CCACHE_COMPILERCHECK: content
+      OPENBFME_GODOTCPP_UNITY: 'ON'
+      OPENBFME_FAST_MSVC_TESTS: 'ON'
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -56,11 +66,47 @@ jobs:
         with:
           name: synthetic-audio-fixtures
           path: engine/build/audio_fixtures
+      - name: Download ccache 4.14.2 (the SHA-256 its release page publishes)
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/ccache"
+          cd "$RUNNER_TEMP/ccache"
+          curl -fsSLo ccache.zip https://github.com/ccache/ccache/releases/download/v4.14.2/ccache-4.14.2-windows-x86_64.zip
+          echo "6993ce645e53192cec592ee23186200b574ac4c59097ecde8d9cfd681b47ae84  ccache.zip" | sha256sum -c --strict
+          # as unzip -j (see windows-tests: no unzip on the image): every file into this folder, the archive's folders dropped
+          python - <<'EOF'
+          import os, zipfile
+          with zipfile.ZipFile("ccache.zip") as z:
+              for info in z.infolist():
+                  if not info.is_dir():
+                      with open(os.path.basename(info.filename), "wb") as out:
+                          out.write(z.read(info))
+          EOF
+          cygpath -w "$PWD" >> "$GITHUB_PATH"
+      - name: Restore the compiler cache
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ccache-ci-msvc2022-v1-${{ github.sha }}
+          restore-keys: ccache-ci-msvc2022-v1-
       - name: Build extension, tests and Windows oracle helpers
         shell: pwsh
         run: |
+          ccache -z
           & .\build.bat Release
-          exit $LASTEXITCODE
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ccache -s
+      - name: Check whether to refresh the compiler cache
+        id: refresh
+        shell: bash
+        run: bash tools/release/ccache_save.sh
+      - name: Save the compiler cache (pushes only)
+        if: github.event_name == 'push' && steps.refresh.outputs.save == 'true' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ccache-ci-msvc2022-v1-${{ github.sha }}
       - name: Run unit tests
         shell: pwsh
         working-directory: engine/build
