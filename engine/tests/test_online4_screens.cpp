@@ -4243,6 +4243,11 @@ TEST_CASE("solo1 retail e2e: a single human's custom game through the real scree
 	const int play = processtest::runCommand(base + " --replay \"" + replay + "\" --report \"" + playReport + "\" > \"" + (dir / "replay.log").string() + "\" 2>&1");
 	const std::string rt = readText(playReport);
 	MESSAGE("convert report:\n" << readText(convReport) << "\nreplay report:\n" << rt);
+	if (conv != 0)
+	{
+		const std::string convLog = readText((dir / "convert.log").string());
+		MESSAGE("convert log tail:\n" << convLog.substr(convLog.size() > 4000 ? convLog.size() - 4000 : 0));
+	}
 	CHECK(conv == 0);
 	CHECK(play == 0);
 	CHECK(reportField(rt, "mismatches") == "0");
