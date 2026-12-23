@@ -44,9 +44,10 @@ def test_tactic_draw_sites_in_the_binary():
 
 
 def test_the_port_makes_the_ported_draws_and_reports_the_others():
-    # the setup draw is ported (AITacticalAI.cpp setupTeam); every other site is named in the S-417 stop the manager reports
+    # every site but the setup draw is named in the S-417 stop the manager reports
     src = (ROOT / "engine/src/GameLogic/SkirmishAI/AITacticalAI.cpp").read_text()
-    assert '"AITactic.cpp", 0x1C7' in src
+    # this fork does not make RW 0x8F121F's setup draw (AITactic.cpp:0x1C7, 3 .. 5): the minimum is fixed, so small open-field attacks launch promptly
+    assert '"AITactic.cpp", 0x1C7' not in src and "team.minimum = logic.settings().enhancedAI ? 3 : 1;" in src
     # lane AI-2 r5: the bodies' own draws (binary site -> the port's file constant and line)
     for name, line in (("kFlankFile", "0x4E"), ("kFlankFile", "0x5B"), ("kPincerFile", "0x87"), ("kFeintFile", "0x43"), ("kFeintFile", "0x66"),
                        ("kFeintFile", "0x7A")):

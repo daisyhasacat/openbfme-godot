@@ -47,7 +47,7 @@ _COMMENT_OR_LITERAL_RE = re.compile(
     re.DOTALL,
 )
 
-_MSG_ENUM_RE = re.compile(r"\b(MSG_[A-Z0-9_]+)\s*=\s*(\d+)\b")
+_MSG_ENUM_RE = re.compile(r"\b(MSG_[A-Z0-9_]+)\s*=\s*(0x[0-9A-Fa-f]+|\d+)\b")
 _CASE_MSG_RE = re.compile(r"\bcase\s+(MSG_[A-Z0-9_]+)\s*:")
 _REGISTER_CALL_RE = re.compile(r"\bregisterHandler\s*\(\s*([^,\n;]+?)\s*,")
 _FOR_RANGE_RE = re.compile(
@@ -195,7 +195,7 @@ def scan_registered_handlers(repo_dir: Path) -> DispatcherInventory:
     enum_by_name: dict[str, int] = {}
     enum_by_id: dict[int, str] = {}
     for m in _MSG_ENUM_RE.finditer(enum_text):
-        name, val = m.group(1), int(m.group(2))
+        name, val = m.group(1), int(m.group(2), 0)
         enum_by_name[name] = val
         enum_by_id.setdefault(val, name)
     if not enum_by_name:

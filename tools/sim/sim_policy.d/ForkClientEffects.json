@@ -1,0 +1,14 @@
+[
+ {
+  "glob": "src/GameClient/ShellSceneEffects.cpp",
+  "reason": "The 3D main menu's scene effects (fades and scripted props), run by W3DInstancer's shell scene only; no match is loaded and no simulation state is written"
+ },
+ {
+  "glob": "src/GameClient/TaintMask.cpp",
+  "reason": "Client-only smoothing of the drawn taint / elven wood ground mask from a published snapshot; never writes simulation state"
+ },
+ {
+  "glob": "src/GodotDevice/MacOSTrackpad.mm",
+  "reason": "macOS trackpad gestures turned into Godot input events; client input only, never simulation state"
+ }
+]

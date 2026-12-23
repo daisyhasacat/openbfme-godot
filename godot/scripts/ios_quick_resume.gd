@@ -81,7 +81,7 @@ func _process(delta: float) -> void:
 		_elapsed = 0.0
 		return
 	_elapsed += delta
-	if _elapsed >= INTERVAL_SECONDS:
+	if _elapsed >= INTERVAL_SECONDS and game._world.is_logic_held(): # the next held frame saves
 		_elapsed = 0.0 # Also limit retries after an unsupported snapshot/disk failure.
 		capture()
 

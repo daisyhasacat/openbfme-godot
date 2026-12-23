@@ -13,7 +13,7 @@ static func open() -> void:
 	DirAccess.make_dir_recursive_absolute(dir)
 	var path := dir.path_join("launcher.log")
 	if FileAccess.file_exists(path) and FileAccess.open(path, FileAccess.READ).get_length() > (1 << 20):
-		DirAccess.rename_absolute(path, dir.path_join("launcher.old.log"))
+		DirAccess.rename_absolute(path, path.get_basename() + ".old.log")
 	_file = FileAccess.open(path, FileAccess.READ_WRITE if FileAccess.file_exists(path) else FileAccess.WRITE)
 	if _file != null:
 		_file.seek_end()

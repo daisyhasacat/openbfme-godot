@@ -96,7 +96,11 @@ func is_outside(p: Vector2) -> bool:
 
 
 func _process(_delta: float) -> void:
-	if markers.is_empty() or world == null or not world.is_logic_held() or world.is_paused():
+	if markers.is_empty() or world == null:
+		return
+	if not world.is_logic_held():
+		return
+	if world.is_paused():
 		return
 	var frame: int = world.get_frame()
 	for marker in markers:

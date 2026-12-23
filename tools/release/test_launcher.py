@@ -584,6 +584,8 @@ def test_install_paths_preserve_text_and_process_arguments():
     ("social_ui_test.gd", r"SOCIAL UI OK"),
     ("macos_preview_test.gd", r"MAC PREVIEW UNIT OK"),
     ("lobby_list_test.gd", r"LAUNCHER LIST: \d+ passed, 0 failed"),
+    ("aotr_selection_test.gd", r"AOTR LAUNCHER SELECTION PASS"),
+    ("bfme2_selection_test.gd", r"BFME2 LAUNCHER SELECTION PASS"),
 ])
 def test_standalone_launcher_scripts(tmp_path, script, verdict):
     result = subprocess.run([GODOT, "--headless", "--path", str(LAUNCHER), "--script", f"res://tests/{script}"],

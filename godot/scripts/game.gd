@@ -5423,7 +5423,7 @@ func _show_net_report_notice(path: String) -> void:
 	box.add_child(buttons)
 	var open := Button.new()
 	open.text = "Open report"
-	open.pressed.connect(func(): OS.shell_open(path))
+	open.pressed.connect(func(): preload("res://scripts/external_open.gd").open_url(path))
 	buttons.add_child(open)
 	var close := Button.new()
 	close.text = "Close"

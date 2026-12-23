@@ -85,6 +85,11 @@ ALLOWED_GAME = {"godot/scripts/net/http_fetch.gd": {"HTTPClient"}, "godot/script
                 "godot/scripts/player_sync.gd": {"HTTPRequest", "HTTPClient"},
                 "godot/scripts/remote_testing.gd": {"HTTPRequest", "HTTPClient"},
                 "godot/scripts/match_statistics.gd": {"HTTPRequest", "HTTPClient"},
+                # this fork: custom map transfer and the compatibility check, to the lobby the player named only; the Steam Deck AppImage updater, to
+                # secondage.dev only, which restarts the replaced image through /bin/sh: test_net_guard_files.test_fork_online_files_go_where_they_say
+                "godot/scripts/online_maps.gd": {"HTTPRequest", "HTTPClient"},
+                "godot/scripts/online_compatibility.gd": {"HTTPRequest", "HTTPClient"},
+                "godot/scripts/release/appimage_update.gd": {"HTTPRequest", "OS.create_process"},
                 "godot/scripts/release/update_handover.gd": {"OS.create_process"},
                 # lane CRASHACT-1: crash reports to the crash service (the player's Options toggle, on by default): crash_client_problems
                 "godot/scripts/crash/crash_client.gd": {"HTTPRequest", "HTTPClient"}}

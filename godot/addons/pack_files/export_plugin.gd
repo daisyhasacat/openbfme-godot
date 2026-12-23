@@ -17,7 +17,7 @@ extends EditorExportPlugin
 
 ## Godot's filter syntax (String.matchn on the path below res://)
 ## (release_key.pub is a CryptoKey resource; the key is compiled into build_info.json)
-const SKIP: PackedStringArray = ["addons/*", "assets/second-age.png", "assets/second-age.icns"]
+const SKIP: PackedStringArray = ["addons/*", "assets/second-age.png"]
 ## Optional local packs are included only when present.
 const ADD: PackedStringArray = ["startup_art/*.json", "tests/*.txt", "data/*.json", "data/*.lua", "dev/*.lua", "dev/*.cfg", "mods/*.big", "mods/gondor_plots/*.dds"]
 

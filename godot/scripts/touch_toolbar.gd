@@ -13,6 +13,7 @@ var placement_panel: VBoxContainer
 var placement_hint: Label
 var build_button: Button
 var placement_rotation := 0.0
+var _placement := {} ## the last get_placement read in a held window
 var _building := ""
 ## Use the same scan-code input path as a hardware keyboard (and mounted hotkeys).
 const SHORTCUTS := {"Stop": 0x1f, "Attack move": 0x1e, "Select army": 0x10,
@@ -73,7 +74,13 @@ func _process(_delta: float) -> void:
 	placement_background.scale = Vector2.ONE * menu_scale
 	menu_panel.position = Vector2((viewport_size.x - menu_panel.size.x * menu_scale) * 0.5, 16 * ui_scale)
 	var live: Node = hud.call() if hud.is_valid() else null
-	var placement: Dictionary = live.get_placement() if live != null and live.has_method("get_placement") else {}
+	# get_placement waits for the logic worker outside a client window: read it only while the logic is held, else show the last one
+	if live == null or not live.has_method("get_placement"):
+		_placement = {}
+	else:
+		if live.is_logic_held():
+			_placement = live.get_placement()
+	var placement := _placement
 	placement_panel.visible = active and placement.get("placing", false)
 	placement_background.visible = placement_panel.visible
 	placement_background.size = placement_background.get_combined_minimum_size()

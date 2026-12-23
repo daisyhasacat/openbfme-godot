@@ -738,7 +738,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
     endif()
     enable_language(OBJCXX)
     target_sources(openbfme PRIVATE src/GodotDevice/GodotIOSAssets.mm src/GodotDevice/GodotIOSTouch.mm)
-    set_source_files_properties(src/GodotDevice/GodotIOSAssets.mm src/GodotDevice/GodotIOSTouch.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    target_compile_options(openbfme PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
     target_link_libraries(openbfme PRIVATE "-framework UIKit" "-framework UniformTypeIdentifiers" "-framework Foundation")
     set_target_properties(openbfme PROPERTIES FRAMEWORK TRUE
         FRAMEWORK_VERSION A

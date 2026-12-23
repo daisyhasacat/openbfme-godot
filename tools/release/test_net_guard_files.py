@@ -1,6 +1,7 @@
 """Lane WINCRASH-1: the only file-manager call the game may make (tools/release/net_guard.py): release.gd's _show_in_file_manager, by tokens."""
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 
@@ -260,3 +261,18 @@ def test_onlinemenu1_the_machine_guid_query_is_exact_and_read_only():
             changed = source.replace(old, new)
             assert changed != source and net_guard.gdscript_findings(changed, path), (old, new)
         assert net_guard.gdscript_findings(source + 'func other():\n\tOS.execute("reg", args)\n', path)
+
+
+def test_fork_online_files_go_where_they_say():
+    """This fork's own online files: map transfer and the compatibility check ask only the lobby the player named and follow no redirect; the AppImage
+    updater asks only its fixed HTTPS manifest, and the download that manifest names must sit under the fixed root and match its SHA-256."""
+    read = lambda name: (net_guard.REPO / "godot/scripts" / name).read_text(encoding="utf-8")
+    calls = lambda text: re.findall(r"\.request(?:_raw)?\(([^,\n]*)", text)
+    maps, compatibility, update = read("online_maps.gd"), read("online_compatibility.gd"), read("release/appimage_update.gd")
+    assert calls(maps) == ["_url(digest)", "_url(digest)"] and 'return lobby_url.trim_suffix("/") + "/v1/maps/" + digest' in maps
+    assert len(calls(compatibility)) == 1 and calls(compatibility)[0].startswith('lobby_url.trim_suffix("/") + "/v1/games/')
+    assert "max_redirects = 0" in maps and "max_redirects = 0" in compatibility
+    assert [c.split(" ")[0].rstrip(")") for c in calls(update)] == ["MANIFEST_URL", "asset.url"]
+    for name, end in (("MANIFEST_URL", "latest.json"), ("DOWNLOAD_ROOT", "")):
+        assert f'const {name} := "https://secondage.dev/downloads/openbfme/linux-x86_64/{end}"' in update
+    assert 'if url != DOWNLOAD_ROOT + sha + ".AppImage": return {}' in update and "sha256" in update

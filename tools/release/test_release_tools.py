@@ -1068,7 +1068,7 @@ def assert_export_rules_cover_project(project: Path, rules: list) -> None:
     assert conversion, f"{project}: explicitly configure text resource conversion"
     skip: list[str] = []
     add: list[str] = []
-    if project.name == "launcher":
+    if (project / "addons/pack_files/export_plugin.gd").is_file():  # the launcher's, and this fork's game project's
         assert 'enabled=PackedStringArray("res://addons/pack_files/plugin.cfg")' in settings
         plugin = (project / "addons/pack_files/export_plugin.gd").read_text(encoding="utf-8")
         for key, patterns in (("SKIP", skip), ("ADD", add)):
@@ -1107,9 +1107,7 @@ def test_exported_files_have_pck_rules(project, rules):
 
 def synthetic_export_project(tmp_path: Path, name: str, files: dict[str, str]) -> Path:
     project = tmp_path / name
-    configs = ["export_presets.cfg", "project.godot"]
-    if name == "launcher":
-        configs.append("addons/pack_files/export_plugin.gd")
+    configs = ["export_presets.cfg", "project.godot", "addons/pack_files/export_plugin.gd"]
     for path in configs:
         files[path] = (REPO / name / path).read_text(encoding="utf-8")
     for path, content in files.items():
@@ -1166,7 +1164,7 @@ def test_export_resource_paths_model_imports_remaps_and_binary_scenes(tmp_path):
 def test_export_rules_apply_case_insensitive_preset_filters(tmp_path):
     project = synthetic_export_project(tmp_path, "godot", {"other/nested/X.BIN": "synthetic\n"})
     presets = project / "export_presets.cfg"
-    text = presets.read_text(encoding="utf-8").replace('include_filter="tests/*.txt"', 'include_filter="other/*.bin"')
+    text = presets.read_text(encoding="utf-8").replace('include_filter="weather/*.ini"', 'include_filter="other/*.bin"')
     presets.write_text(text, encoding="utf-8")
     with pytest.raises(AssertionError, match="other/nested/X.BIN"):
         assert_export_rules_cover_project(project, audit_package.PCK_RULES)

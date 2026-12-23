@@ -5,6 +5,8 @@
 # Generated resource identifiers and import settings (existing tracked files stay tracked).
 /godot/**/*.uid
 /godot/**/*.import
+# upstream tracks this one: the packaged logo is pinned to its import settings (audit_package.PINNED_GAME_BRANDING)
+!/godot/assets/brand/poweredby_openbfme.png.import
 game/.godot/
 game/*.translation
 game/export/

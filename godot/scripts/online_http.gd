@@ -165,8 +165,10 @@ func _on_done(result: int, code: int, _headers: PackedStringArray, body: PackedB
 		_deliver(id, code, parsed.text if parsed.ok else "", "" if parsed.ok else parsed.error)
 	else:
 		if kind == "lobby" and channel == "ordinary":
-			var decoded = JSON.parse_string(body.get_string_from_utf8())
-			if decoded is Dictionary:
+			# an instance parse: the service's malformed answers are the client's to report, not an engine error (JSON.parse_string prints one)
+			var json := JSON.new()
+			if json.parse(body.get_string_from_utf8()) == OK and json.data is Dictionary:
+				var decoded: Dictionary = json.data
 				if code == 200 and _ordinary_request.get("path", "") == "/v1/games" and _ordinary_request.get("method", "") == "POST":
 					compatibility_scan.emit(str(decoded.get("id", "")), str(_ordinary_request.get("token", "")), true, "")
 				elif code == 409 and decoded.get("error", "") == "profile":

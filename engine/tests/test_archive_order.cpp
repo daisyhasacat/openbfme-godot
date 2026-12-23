@@ -309,6 +309,7 @@ TEST_CASE("pure-retail mount: RotWK over BFME2, patch over base, 2.02 excluded, 
 		CHECK(readVirtual(again, "data\\ini\\weapon.ini") == "rotwk-201");
 	}
 
+#ifndef _WIN32 // the container paths are iOS's, with '/' separators
 	SUBCASE("an iOS app container that moved to a new id keeps its cache: the entries of every old id are hits")
 	{
 		// iOS reinstalls give the data container a new UUID folder and keep the files (and their times): the cache key leaves the id out
@@ -354,6 +355,8 @@ TEST_CASE("pure-retail mount: RotWK over BFME2, patch over base, 2.02 excluded, 
 		CHECK(reread.archivesHashed == 0);
 		CHECK(reread.md5CacheHits == 5);
 	}
+#endif
+
 
 	SUBCASE("same size, one byte changed: refused with default options (md5 is always checked)")
 	{

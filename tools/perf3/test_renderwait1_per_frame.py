@@ -26,6 +26,17 @@ EXTERNAL_PER_FRAME = [("campaign_flow.gd", "tick", "_campaign_flow.tick()")]
 # bound methods that end or replace the game: reached from the per-frame functions once (the game's end, a mission's teardown and the next one's load),
 # never every frame; they wait for the worker by design (the game goes away under it)
 ONE_OFF = {"clear_game_data", "start_campaign_mission"}
+# (script, bound method): this fork's calls that a per-frame function reaches only when something changes, not every frame; they wait by design
+SCRIPT_ONE_OFF = {
+    ("game.gd", "set_objectives_open"),               # the objectives screen opened or closed
+    ("second_view.gd", "set_view_active"),            # the focus moved to the other window (it returns before the wait when nothing changes)
+    ("second_view.gd", "set_view_options"),           # the player changed an option
+    ("ios_quick_resume.gd", "save_game"),             # the periodic resume checkpoint: a save needs every queued frame run
+    ("settings_benchmark.gd", "update_lua"),          # the benchmark's console, which returns before the wait with nothing pending
+    ("settings_benchmark.gd", "set_logic_thread"),    # the benchmark's end restores the player's setting
+    ("wave_spawners.gd", "create_object"),            # the units of a new wave
+    ("shell_movie_audio.gd", "get_movie"),            # the shell's 3D menu scene, its own world: only when a movie starts
+}
 # what reaches the live logic in a bound method's body (each waits for the worker outside the client window)
 WAITING = re.compile(
     r"(->|\.)(logic|players|ai|shroud|commands|dispatch|aiCommands|buildCommands|spellCommands|launchBones|createObject|waitIdle|holdLogic)\(|"
@@ -353,10 +364,10 @@ def per_frame_violations(waiting: dict, full: dict) -> list:
     bad = []
     for script, func, source, body in per_frame_functions():
         for name in unguarded_waiting_calls(source, body, waiting):
-            if name not in ONE_OFF and name not in NOT_THE_WORLD:
+            if name not in ONE_OFF and name not in NOT_THE_WORLD and (script, name) not in SCRIPT_ONE_OFF:
                 bad.append(f"{script} {func} calls {name} ({waiting[name]}) where the logic is not known to be held")
         for name in unguarded_waiting_calls(source, body, full, ignore_guards=True):
-            if name not in ONE_OFF and name not in NOT_THE_WORLD:
+            if name not in ONE_OFF and name not in NOT_THE_WORLD and (script, name) not in SCRIPT_ONE_OFF:
                 bad.append(f"{script} {func} calls {name} ({full[name]}), which waits for every queued frame even in a held window")
     return bad
 
@@ -370,7 +381,7 @@ def test_per_frame_scripts_never_call_a_waiting_method_unguarded():
     bad = []
     for script, func, source, body in found:
         for name in unguarded_waiting_calls(source, body, waiting):
-            if name in ONE_OFF or name in NOT_THE_WORLD:
+            if name in ONE_OFF or name in NOT_THE_WORLD or (script, name) in SCRIPT_ONE_OFF:
                 continue
             bad.append(f"{script} {func} calls {name} ({waiting[name]}) where the logic is not known to be held")
     assert not bad, "per-frame render paths that wait for the logic worker:\n" + "\n".join(bad)
@@ -388,7 +399,7 @@ def test_per_frame_scripts_never_call_a_full_wait_method_even_guarded():
     bad = []
     for script, func, source, body in per_frame_functions():
         for name in unguarded_waiting_calls(source, body, full, ignore_guards=True):
-            if name not in ONE_OFF and name not in NOT_THE_WORLD:
+            if name not in ONE_OFF and name not in NOT_THE_WORLD and (script, name) not in SCRIPT_ONE_OFF:
                 bad.append(f"{script} {func} calls {name} ({full[name]}), which waits for every queued frame even in a held window")
     assert not bad, "\n".join(bad)
 

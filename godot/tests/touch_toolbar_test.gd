@@ -3,6 +3,7 @@ class FakeHud extends Node:
 	var placement := {}
 	var build_actions: Array = []
 	func get_placement() -> Dictionary: return placement
+	func is_logic_held() -> bool: return true
 	func touch_build(action: String, _value: Vector2) -> bool:
 		build_actions.append(action)
 		return true

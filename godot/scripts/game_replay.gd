@@ -143,7 +143,7 @@ func show_desync_box(game: Node, dumps: Array) -> void:
 		var open := Button.new()
 		open.text = "Open report"
 		var path: String = game._net_incident_report
-		open.pressed.connect(func(): OS.shell_open(path))
+		open.pressed.connect(func(): preload("res://scripts/external_open.gd").open_url(path))
 		buttons.add_child(open)
 	var ok := Button.new()
 	ok.text = game._shell.fetch_text("GUI:Ok").text

@@ -67,7 +67,10 @@
   "launcher/scripts/core/updater.gd": {
     "%d s old": "stale-lock reason for a log line only",
     "its launcher (pid %d) is gone": "stale-lock reason for a log line only",
-    "no owner after %d s": "stale-lock reason for a log line only"
+    "no owner after %d s": "stale-lock reason for a log line only",
+    "BFME2 must be started separately from standard RotWK online matches.": "this fork's game picker (RotWK 2.01, Age of the Ring, BFME II 1.06) is English only so far",
+    "AOTR must be started separately from standard online matches.": "this fork's game picker (RotWK 2.01, Age of the Ring, BFME II 1.06) is English only so far",
+    "Age of the Ring assets were not found. Set AOTR_INSTALL or choose its folder in the game's game selector.": "this fork's game picker (RotWK 2.01, Age of the Ring, BFME II 1.06) is English only so far"
   },
   "launcher/scripts/core/url_handler.gd": {
     "[Desktop Entry]\\nType=Application\\nName=OpenBFME Launcher (game links)\\nExec=\\\"%s\\\" -- --open-url %%u\\nMimeType=x-scheme-handler/%s;\\nNoDisplay=true\\nTerminal=false\\n": "the content of a .desktop file"
@@ -87,7 +90,8 @@
     "RotWK: game files 412 of 1 830": "--ui-demo stand-in for the download service's progress text",
     "no %s translation Automatic may use": "a reason for the log line only",
     "the game is %s": "a reason for the log line only",
-    "the game's language is not known (%s)": "a reason for the log line only"
+    "the game's language is not known (%s)": "a reason for the log line only",
+    "Age of the Ring requires its installed aotr folder (AOTR_INSTALL), plus verified RotWK 2.01 and BFME II 1.06 files.": "this fork's game picker (RotWK 2.01, Age of the Ring, BFME II 1.06) is English only so far"
   },
   "launcher/scripts/net/http_fetch.gd": {
     "Accept: ": "an HTTP header",
@@ -120,7 +124,9 @@
   },
   "launcher/scripts/ui/play_screen.gd": {
     "Battle for Middle-earth I 1.03": "a game's title and version",
-    "RotWK 2.01 · BFME II 1.06": "the games' short titles and versions"
+    "Rise of the Witch-king 2.01": "a game's title and version",
+    "Age of the Ring": "a game's title and version",
+    "Battle for Middle-earth II 1.06": "a game's title and version"
   },
   "launcher/scripts/ui/textures.gd": {
     "*": "shader source code only"

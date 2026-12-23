@@ -66,9 +66,9 @@ func refresh() -> void:
 	var camera: Dictionary = hud.get_camera()
 	if not camera.has("position"): return
 	var center: Vector2 = camera.position
+	if not world.is_logic_held(): # the logic worker owns the state until its next client window: keep the last snapshot
+		return
 	var snapshot: Dictionary = world.debug_navigation(center.x, center.y, terrain_enabled)
-	# The logic worker owns the state until its next client window. Keep the last
-	# completed snapshot rather than reading live paths while they change.
 	if not snapshot.get("ok", false): return
 	apply_snapshot(snapshot)
 

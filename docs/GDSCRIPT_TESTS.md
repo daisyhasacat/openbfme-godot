@@ -118,9 +118,11 @@ scheduling/ownership decision; it is never automatically promoted to execution.
 | Script | Runner | Coverage/prerequisites |
 | --- | --- | --- |
 | `launcher/tests/aio_progress_test.gd` | `tools/release/test_aio.py` | Existing launcher fixture/arguments and platform prerequisites retained. |
+| `launcher/tests/aotr_selection_test.gd` | `tools/release/test_launcher.py` | Existing launcher fixture/arguments and platform prerequisites retained. |
 | `launcher/tests/background_play_test.gd` | `tools/release/test_launcher.py` | Existing launcher fixture/arguments and platform prerequisites retained. |
 | `launcher/tests/bfme1_assets_test.gd` | `tools/release/test_aio.py` | Existing launcher fixture/arguments and platform prerequisites retained. |
 | `launcher/tests/bfme1_offer_test.gd` | `tools/release/test_aio.py` | Existing launcher fixture/arguments and platform prerequisites retained. |
+| `launcher/tests/bfme2_selection_test.gd` | `tools/release/test_launcher.py` | Existing launcher fixture/arguments and platform prerequisites retained. |
 | `launcher/tests/bounded_read_test.gd` | `tools/release/test_onezip.py` | Existing launcher fixture/arguments and platform prerequisites retained. |
 | `launcher/tests/crypto_test.gd` | `tools/release/test_launcher.py` | Existing launcher fixture/arguments and platform prerequisites retained. |
 | `launcher/tests/external_open_test.gd` | `tools/release/test_external_open.py` | Existing launcher fixture/arguments and platform prerequisites retained. |
@@ -366,3 +368,171 @@ Neither invocation needs retail files, a window or GPU rendering. `--window`
 creates a real rendering device for the same resource checks; it does not draw
 or compare pixels. Resource sharing alone is not a claim that live first-use
 frame stalls have been eliminated.
+
+## This fork's game scripts
+
+| Script | Scheduling | Coverage |
+|---|---|---|
+| `godot/tests/adaptive_fortress_menu_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/adaptive_hud_test.gd` | Manual only; no generic pytest runner | Does not pass headless without game files (this fork; not yet triaged). |
+| `godot/tests/ai_fast_forward_bench.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/ai_player_units_probe.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/ai_saved_probe_tmp.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/ai_skirmish_probe.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/aotr_selection_test.gd` | Manual only; no generic pytest runner | Needs an Age of the Ring installation. |
+| `godot/tests/aotr_startup_test.gd` | Manual only; no generic pytest runner | Needs an Age of the Ring installation. |
+| `godot/tests/appimage_boot_test.gd` | `tools/test_gdscript.py::test_game_script` | Allowlisted: appimage boot; no game files; headless, 20 s timeout. |
+| `godot/tests/appimage_options_probe.gd` | Support: used by `godot/tests/appimage_update_test.gd` | Not a test of its own. |
+| `godot/tests/appimage_update_test.gd` | `tools/test_gdscript.py::test_game_script` | Allowlisted: appimage update; no game files; headless, 20 s timeout. |
+| `godot/tests/background_startup_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/base_planner_marker_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/base_planner_test.gd` | `tools/test_gdscript.py::test_game_script` | Allowlisted: base planner; no game files; headless, 20 s timeout. |
+| `godot/tests/benchmark_plan_test.gd` | `tools/test_gdscript.py::test_game_script` | Allowlisted: benchmark plan; no game files; headless, 20 s timeout. |
+| `godot/tests/bfme1_actions_test.gd` | Manual only; no generic pytest runner | Needs a private BFME1 installation. |
+| `godot/tests/bfme1_audio_test.gd` | Manual only; no generic pytest runner | Needs a private BFME1 installation. |
+| `godot/tests/bfme1_battle_school_test.gd` | Manual only; no generic pytest runner | Needs a private BFME1 installation. |
+| `godot/tests/bfme1_building_floor_test.gd` | Manual only; no generic pytest runner | Needs a private BFME1 installation. |
+| `godot/tests/bfme1_live_plot_zoom_test.gd` | Manual only; no generic pytest runner | Needs a private BFME1 installation. |
+| `godot/tests/bfme1_live_tooltip_test.gd` | Manual only; no generic pytest runner | Needs a private BFME1 installation. |
+| `godot/tests/bfme1_map_library_test.gd` | Manual only; no generic pytest runner | Needs a private BFME1 installation. |
+| `godot/tests/bfme1_music_test.gd` | Manual only; no generic pytest runner | Needs a private BFME1 installation. |
+| `godot/tests/bfme1_options_test.gd` | Manual only; no generic pytest runner | Needs a private BFME1 installation. |
+| `godot/tests/bfme1_plot_zoom_test.gd` | Manual only; no generic pytest runner | Needs a private BFME1 installation. |
+| `godot/tests/bfme1_resource_farm_test.gd` | Manual only; no generic pytest runner | Needs a private BFME1 installation. |
+| `godot/tests/bfme1_save_folder_test.gd` | `tools/test_gdscript.py::test_game_script` | Allowlisted: bfme1 save folder; no game files; headless, 20 s timeout. |
+| `godot/tests/bfme1_script_ai_test.gd` | Manual only; no generic pytest runner | Needs a private BFME1 installation. |
+| `godot/tests/bfme1_skirmish_menu_test.gd` | Manual only; no generic pytest runner | Needs a private BFME1 installation. |
+| `godot/tests/bfme1_starting_armies_test.gd` | Manual only; no generic pytest runner | Needs a private BFME1 installation. |
+| `godot/tests/bfme1_startup_test.gd` | Manual only; no generic pytest runner | Needs a private BFME1 installation. |
+| `godot/tests/bfme1_wall_upgrade_test.gd` | Manual only; no generic pytest runner | Needs a private BFME1 installation. |
+| `godot/tests/bfme1_weather_test.gd` | Manual only; no generic pytest runner | Needs a private BFME1 installation. |
+| `godot/tests/bfme2_campaign_menu_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/bfme2_campaign_start_test.gd` | Manual only; no generic pytest runner | Does not pass headless without game files (this fork; not yet triaged). |
+| `godot/tests/bfme2_gameplay_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/buckland_army_bench.gd` | Manual only; no generic pytest runner | Needs a server, save, layout or output folder that its runner supplies. |
+| `godot/tests/buckland_snow_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/building_layout_native_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/building_layout_storage_test.gd` | `tools/test_gdscript.py::test_game_script` | Allowlisted: building layout storage; no game files; headless, 20 s timeout. |
+| `godot/tests/building_layout_test.gd` | `tools/test_gdscript.py::test_game_script` | Allowlisted: building layout; no game files; headless, 20 s timeout. |
+| `godot/tests/campaign_no_results_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/campaign_objectives_voice_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/console_performance_test.gd` | Manual only; no generic pytest runner | Does not pass headless without game files (this fork; not yet triaged). |
+| `godot/tests/console_restart_test.gd` | Manual only; no generic pytest runner | Does not pass headless without game files (this fork; not yet triaged). |
+| `godot/tests/controller_gameplay_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/controller_input_test.gd` | `tools/test_gdscript.py::test_game_script` | Allowlisted: controller input; no game files; headless, 20 s timeout. |
+| `godot/tests/controller_lua_test.gd` | `tools/test_gdscript.py::test_game_script` | Allowlisted: controller lua; no game files; headless, 20 s timeout. |
+| `godot/tests/controller_ui_test.gd` | `tools/test_gdscript.py::test_game_script` | Allowlisted: controller ui; no game files; headless, 20 s timeout. |
+| `godot/tests/direct_save_native_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/direct_save_test.gd` | `tools/test_gdscript.py::test_game_script` | Allowlisted: direct save; no game files; headless, 20 s timeout. |
+| `godot/tests/first_run_optional_rotwk_test.gd` | `tools/test_gdscript.py::test_game_script` | Allowlisted: first run optional rotwk; no game files; headless, 20 s timeout. |
+| `godot/tests/fishing_auto_smoke.gd` | Manual only; no generic pytest runner | Does not pass headless without game files (this fork; not yet triaged). |
+| `godot/tests/fishing_gameplay_smoke.gd` | Support: used by `godot/tests/fishing_gameplay_smoke.tscn` | Not a test of its own. |
+| `godot/tests/fork_lobby_test.gd` | `tools/test_gdscript.py::test_game_script` | Allowlisted: fork lobby; no game files; headless, 20 s timeout. |
+| `godot/tests/fortress_plot_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/freeze_watchdog_test.gd` | `tools/test_gdscript.py::test_game_script` | Allowlisted: freeze watchdog; no game files; headless, 20 s timeout. |
+| `godot/tests/game_switcher_mount_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/game_switcher_test.gd` | Manual only; no generic pytest runner | Does not pass headless without game files (this fork; not yet triaged). |
+| `godot/tests/gate_clearance_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/gondor_plots_test.gd` | Manual only; no generic pytest runner | Needs the local Gondor plots textures, which are not in the repository. |
+| `godot/tests/hd_texture_settings_test.gd` | `tools/test_gdscript.py::test_game_script` | Allowlisted: hd texture settings; no game files; headless, 20 s timeout. |
+| `godot/tests/idle_army_bench.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/ios_builder_deselect_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/ios_display_defaults_test.gd` | `tools/test_gdscript.py::test_game_script` | Allowlisted: ios display defaults; no game files; headless, 20 s timeout. |
+| `godot/tests/ios_keyboard_test.gd` | `tools/test_gdscript.py::test_game_script` | Allowlisted: ios keyboard; no game files; headless, 20 s timeout. |
+| `godot/tests/ios_quick_resume_game_host.gd` | Support: used by `godot/tests/ios_quick_resume_game_test.gd` | Not a test of its own. |
+| `godot/tests/ios_quick_resume_game_test.gd` | Manual only; no generic pytest runner | Does not pass headless without game files (this fork; not yet triaged). |
+| `godot/tests/ios_quick_resume_native_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/ios_quick_resume_test.gd` | `tools/test_gdscript.py::test_game_script` | Allowlisted: ios quick resume; no game files; headless, 20 s timeout. |
+| `godot/tests/lan_content_bulk_test.gd` | Manual only; no generic pytest runner | Needs a server, save, layout or output folder that its runner supplies. |
+| `godot/tests/lan_content_test.gd` | `tools/test_gdscript.py::test_game_script` | Allowlisted: lan content; no game files; headless, 20 s timeout. |
+| `godot/tests/lan_map_bundle_test.gd` | Manual only; no generic pytest runner | Needs a server, save, layout or output folder that its runner supplies. |
+| `godot/tests/load_failure_recovery_test.gd` | Manual only; no generic pytest runner | Does not pass headless without game files (this fork; not yet triaged). |
+| `godot/tests/local_control_integration_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/local_control_test.gd` | `tools/test_gdscript.py::test_game_script` | Allowlisted: local control; no game files; headless, 20 s timeout. |
+| `godot/tests/lua_console_test.gd` | Manual only; no generic pytest runner | Does not pass headless without game files (this fork; not yet triaged). |
+| `godot/tests/lua_events_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/lua_game_speed_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/lua_gdextension_test.gd` | `tools/test_gdscript.py::test_game_script` | Allowlisted: lua gdextension; no game files; headless, 20 s timeout. |
+| `godot/tests/lua_helper_scheduling_test.gd` | Manual only; no generic pytest runner | Does not pass headless without game files (this fork; not yet triaged). |
+| `godot/tests/lua_snapshot_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/map_editor_browser_test.gd` | Manual only; no generic pytest runner | Does not pass headless without game files (this fork; not yet triaged). |
+| `godot/tests/map_editor_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/map_transfer_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/map_weather_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/match_load_performance_test.gd` | Manual only; no generic pytest runner | Needs a server, save, layout or output folder that its runner supplies. |
+| `godot/tests/match_statistics_export_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/match_statistics_test.gd` | Manual only; no generic pytest runner | Does not pass headless without game files (this fork; not yet triaged). |
+| `godot/tests/menu_accessibility_test.gd` | Manual only; no generic pytest runner | Does not pass headless without game files (this fork; not yet triaged). |
+| `godot/tests/menu_startup_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/menu_tab_navigation_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/menu_timing_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/menu_viewport_budget_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/mesh_upload_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/mordor_walls_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/motw_fortress_wall_join_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/movement_clip_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/multiplayer_load_barrier_test.gd` | `tools/test_gdscript.py::test_game_script` | Allowlisted: multiplayer load barrier; no game files; headless, 20 s timeout. |
+| `godot/tests/native_notification_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/native_progress_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/navigation_debug_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/neutral_decorations_retail_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/neutral_decorations_test.gd` | Manual only; no generic pytest runner | Does not pass headless without game files (this fork; not yet triaged). |
+| `godot/tests/online_compatibility_details_test.gd` | `tools/test_gdscript.py::test_game_script` | Allowlisted: online compatibility details; no game files; headless, 20 s timeout. |
+| `godot/tests/online_file_comparison_test.gd` | `tools/test_gdscript.py::test_game_script` | Allowlisted: online file comparison; no game files; headless, 20 s timeout. |
+| `godot/tests/online_file_exchange_test.gd` | Manual only; no generic pytest runner | Needs a server, save, layout or output folder that its runner supplies. |
+| `godot/tests/online_point_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/online_refusal_console_test.gd` | `tools/test_gdscript.py::test_game_script` | Allowlisted: online refusal console; no game files; headless, 20 s timeout. |
+| `godot/tests/online_replay_settings_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/packed_wall_mount_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/player_sync_test.gd` | Manual only; no generic pytest runner | Does not pass headless without game files (this fork; not yet triaged). |
+| `godot/tests/player_table_test.gd` | `tools/test_gdscript.py::test_game_script` | Allowlisted: player table; no game files; headless, 20 s timeout. |
+| `godot/tests/production_army_bench.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/quick_load_game_test.gd` | Manual only; no generic pytest runner | Needs a server, save, layout or output folder that its runner supplies. |
+| `godot/tests/quick_save_hotkey_test.gd` | `tools/test_gdscript.py::test_game_script` | Allowlisted: quick save hotkey; no game files; headless, 20 s timeout. |
+| `godot/tests/remote_testing_test.gd` | `tools/test_gdscript.py::test_game_script` | Allowlisted: remote testing; no game files; headless, 20 s timeout. |
+| `godot/tests/render_budget_test.gd` | `tools/test_gdscript.py::test_game_script` | Allowlisted: render budget; no game files; headless, 20 s timeout. |
+| `godot/tests/replay_check_failure_test.gd` | Manual only; no generic pytest runner | Does not pass headless without game files (this fork; not yet triaged). |
+| `godot/tests/resource_placement_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/restart_buildings_native_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/restart_buildings_test.gd` | `tools/test_gdscript.py::test_game_script` | Allowlisted: restart buildings; no game files; headless, 20 s timeout. |
+| `godot/tests/retail_mount_cache_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/rotwk_202_maps_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/same_session_quick_load_test.gd` | Manual only; no generic pytest runner | Needs a server, save, layout or output folder that its runner supplies. |
+| `godot/tests/save_file_load_test.gd` | Manual only; no generic pytest runner | Needs a server, save, layout or output folder that its runner supplies. |
+| `godot/tests/save_load_error_test.gd` | `tools/test_gdscript.py::test_game_script` | Allowlisted: save load error; no game files; headless, 20 s timeout. |
+| `godot/tests/second_view_native_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/second_view_test.gd` | Manual only; no generic pytest runner | Does not pass headless without game files (this fork; not yet triaged). |
+| `godot/tests/settings_benchmark_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/shell_backdrop_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/shell_fade_smoothing_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/shell_movie_audio_test.gd` | `tools/test_gdscript.py::test_game_script` | Allowlisted: shell movie audio; no game files; headless, 20 s timeout. |
+| `godot/tests/skirmish_lobby_lazy_browser_test.gd` | `tools/test_gdscript.py::test_game_script` | Allowlisted: skirmish lobby lazy browser; no game files; headless, 20 s timeout. |
+| `godot/tests/skirmish_map_browser_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/skirmish_map_definitions_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/skirmish_map_search_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/skirmish_sixteen_test.gd` | Manual only; no generic pytest runner | Needs a server, save, layout or output folder that its runner supplies. |
+| `godot/tests/snap_structure_footprints_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/snow_weather_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/startup_map_warm_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/startup_screen_test.gd` | `tools/test_gdscript.py::test_game_script` | Allowlisted: startup screen; no game files; headless, 20 s timeout. |
+| `godot/tests/startup_shortcut_test.gd` | `tools/test_gdscript.py::test_game_script` | Allowlisted: startup shortcut; no game files; headless, 20 s timeout. |
+| `godot/tests/taint_terrain_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/touch_build_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/touch_camera_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/touch_gesture_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/touch_order_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/touch_toolbar_test.gd` | `tools/test_gdscript.py::test_game_script` | Allowlisted: touch toolbar; no game files; headless, 20 s timeout. |
+| `godot/tests/touch_ui_scroll_test.gd` | `tools/test_gdscript.py::test_game_script` | Allowlisted: touch ui scroll; no game files; headless, 20 s timeout. |
+| `godot/tests/touch_ui_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/trackpad_zoom_test.gd` | Manual only; no generic pytest runner | Needs a private BFME1 installation. |
+| `godot/tests/tutorial_start_test.gd` | Manual only; no generic pytest runner | Does not pass headless without game files (this fork; not yet triaged). |
+| `godot/tests/tutorial_team_color_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/ubermode_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/wall_alternate_highlight_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/wall_balance_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/wall_freeze_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/wall_marker_data_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/wall_options_test.gd` | `tools/test_gdscript.py::test_game_script` | Allowlisted: wall options; no game files; headless, 20 s timeout. |
+| `godot/tests/wall_paving_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/wall_span_alignment_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |
+| `godot/tests/wall_span_rebuild_test.gd` | Manual only; no generic pytest runner | Needs private RotWK/BFME2 assets. |

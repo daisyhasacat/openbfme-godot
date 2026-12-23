@@ -11,6 +11,7 @@ class World extends RefCounted:
 	var paused := false
 	var refuse := false
 	func get_frame() -> int: return frame
+	func is_logic_held() -> bool: return true
 	func get_state_hash() -> int: return frame
 	func is_paused() -> bool: return paused
 	func set_paused(value: bool) -> void: paused = value
