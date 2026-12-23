@@ -372,7 +372,7 @@ TEST_CASE("wall upgrade separation can be disabled while gates require three pla
  auto *right=w.unit("RelaxSegment",'A',500,518);
  CHECK(upgrade.wouldUpgrade(mask));
  right->setOrientation(1.57079632679f);CHECK_FALSE(upgrade.wouldUpgrade(mask));right->setOrientation(0);
- const Coord3D far{500,536,0};right->setPosition(&far);
+ const Coord3D away{500,536,0};right->setPosition(&away);
  CHECK_FALSE(upgrade.wouldUpgrade(mask));
  const Coord3D restored{500,518,0};right->setPosition(&restored);
  w.logic->destroyObject(left);CHECK_FALSE(upgrade.wouldUpgrade(mask));

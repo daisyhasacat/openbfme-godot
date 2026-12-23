@@ -1,5 +1,6 @@
 // OpenBFME. GPL-3.0.
 #include "doctest.h"
+#include <initializer_list>
 #include "GodotDevice/GodotIOSTouch.h"
 
 TEST_CASE("iPad pointer clicks retain their button through an unlabelled drag") {
