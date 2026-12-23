@@ -23,9 +23,9 @@ jobs:
     outputs:
       zip: ${{ steps.package.outputs.zip }}
     env:
-      # as pr.yml's windows job, whose compiler cache this job reads and never saves
+      # as pr.yml's windows job, whose compiler cache this job starts from; its own also holds the Linux library's objects
       CCACHE_DIR: ${{ github.workspace }}/.ccache
-      CCACHE_MAXSIZE: 1.5G
+      CCACHE_MAXSIZE: 2G
       CCACHE_COMPRESSLEVEL: "6"
       CCACHE_NOHASHDIR: "1"
       OPENBFME_GODOTCPP_UNITY: "ON"
@@ -49,16 +49,34 @@ jobs:
           "$RUNNER_TEMP/venv/bin/pip" install -q --disable-pip-version-check --require-hashes --only-binary :all: -r tools/release/actions_requirements.txt
           echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
       - name: Restore the compiler cache
+        id: cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .ccache
-          key: ccache-windows-v2-${{ github.sha }}
-          restore-keys: ccache-windows-v2-
+          key: ccache-windows-package-v1-${{ github.sha }}
+          restore-keys: |
+            ccache-windows-package-v1-
+            ccache-windows-v2-
       - name: Build the Windows library
         run: |
           ccache -z
           tools/release/build_windows.sh --no-export
+      - name: Build the Linux library for the exporting Godot (not in the zip)
+        # Godot exports the .lua scripts only while the extension that knows them is loaded
+        run: |
+          cmake -S engine -B build/linux-export -G Ninja -DCMAKE_BUILD_TYPE=Release -DOPENBFME_BUILD_GODOT=ON
+          cmake --build build/linux-export --target openbfme
+          test -f godot/bin/openbfme.linux.template_debug.x86_64.so
           ccache -s
+      - name: Check whether to refresh the compiler cache
+        id: refresh
+        run: bash tools/release/ccache_save.sh
+      - name: Save the compiler cache
+        if: steps.refresh.outputs.save == 'true' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ccache-windows-package-v1-${{ github.sha }}
       - name: Fetch Godot and its Windows export templates (pinned SHA-256)
         run: |
           python3 - <<'EOF'

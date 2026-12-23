@@ -39,6 +39,7 @@ download it. Unpack it and start `OpenBFME.exe`; the player supplies their own
 supported game installs, and `README_TESTERS.txt` in the zip explains the rest.
 
 `tools/release/package.sh` makes the zip from committed files only and audits it,
-then a second job starts the game from it on Windows, without game files. The zip
+then a second job starts the game from it on Windows, without game files. Take the
+zip only from a run that passed: it is uploaded before that second job. The zip
 is a test build: it is not signed, so Windows SmartScreen may warn about it, and it
 has no launcher, because the launcher would replace it with a published release.

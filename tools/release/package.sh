@@ -225,7 +225,9 @@ for p in ${PLATFORMS//,/ }; do
   case "$p" in
     linux) [ -f "$LINUX_LIB" ] || fail "the Linux GDExtension not found: $LINUX_LIB (build first)" ;;
     windows) [ -n "$WINDLL" ] || fail "--windows-dll is required for the Windows package (WIN-1's cross build of this commit)"
-             [ -f "$WINDLL" ] || fail "the Windows GDExtension not found: $WINDLL" ;;
+             [ -f "$WINDLL" ] || fail "the Windows GDExtension not found: $WINDLL"
+             # the exporting Godot knows a .lua file as a script only with the extension loaded: without it the package lacks them all
+             [ -f "$LINUX_LIB" ] || fail "the Windows export needs the Linux GDExtension for the exporting Godot: $LINUX_LIB (build first)" ;;
     macos)
       [ -f "$REPO/godot/bin/openbfme.macos.template_debug.universal.dylib" ] || fail "the universal macOS GDExtension is not built"
       [ -n "$MAC_TEMPLATES" ] || fail "--templates is required for macOS (or set MACOS_EXPORT_TEMPLATES)"
