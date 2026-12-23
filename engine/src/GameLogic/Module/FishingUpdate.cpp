@@ -156,6 +156,7 @@ void FishingUpdate::xfer(Xfer &x) {
   xferUpdateModule(x);
   x.xferObjectID(&m_target);
   x.xferInt(&m_owner);
+  SnapshotXfer::checkRange(m_owner, -1, getObject()->logic().players().getPlayerCount() - 1, "a fishing update's owner");
   x.xferUnsignedInt(&m_due);
   x.xferBool(&m_working);
 }

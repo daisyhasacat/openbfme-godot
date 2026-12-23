@@ -833,9 +833,9 @@ git_ worktree add -f -q --detach "$TRUSTED" "$VERSION"
 [ "$(python3 "$HERE/autorelease.py" --git-dir "$REPO" sync-tree --sha "$SHA")" = "$TREE" ] || fail "the tag's tree is not the public tree of $SHA"
 T="$TRUSTED/tools/release"
 # the control scripts the Deck runs from here on are byte for byte the running autorelease's own (Sol r2: an old publisher ran)
-for f in $(git -C "$TRUSTED" ls-files tools/release tools/precommit.py); do
+while IFS= read -r -d '' f; do # NUL-separated: a file name may hold a space
   cmp -s "$TRUSTED/$f" "$REPO/$f" || fail "the tag's $f differs from the running autorelease's copy in $REPO: run autorelease.sh from a checkout whose tools are the released sha's"
-done
+done < <(git -C "$TRUSTED" ls-files -z tools/release tools/precommit.py)
 PKG="$WORK/pkg"
 PUBOPT=()
 # RELCAND-1: a resumed release (the tag is on the remote) publishes its candidate's own folder when candidate.ok still verifies: the same

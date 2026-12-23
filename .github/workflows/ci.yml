@@ -57,8 +57,10 @@ jobs:
           name: synthetic-audio-fixtures
           path: engine/build/audio_fixtures
       - name: Build extension, tests and Windows oracle helpers
-        shell: cmd
-        run: call build.bat Release
+        shell: pwsh
+        run: |
+          & .\build.bat Release
+          exit $LASTEXITCODE
       - name: Run unit tests
         shell: pwsh
         working-directory: engine/build
