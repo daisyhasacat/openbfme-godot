@@ -21,6 +21,7 @@
 #include "GodotDevice/GodotShaderBudget.h"
 #include "GodotDevice/GodotW3DInstancer.h"
 #include "GodotDevice/GodotTextureOverrides.h"
+#include "GodotDevice/GodotTvStream.h"
 #include "GodotDevice/GodotVideoStream.h"
 #include "GodotDevice/GodotW3DModelBuilder.h"
 #include "GodotDevice/LuaGDExtensionRegister.h"
@@ -108,6 +109,9 @@ static void initialize_openbfme(ModuleInitializationLevel p_level)
 	OpenBFMEIOSTouch::install();
 #endif
 	GDREGISTER_CLASS(LivingWorldGame); // WOTR-1
+	GDREGISTER_CLASS(TvStreamAudioInstance);
+	GDREGISTER_CLASS(TvStreamAudio);
+	GDREGISTER_CLASS(TvStream);
 }
 
 static void uninitialize_openbfme(ModuleInitializationLevel p_level)

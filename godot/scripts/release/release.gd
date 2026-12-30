@@ -110,6 +110,7 @@ func _ready() -> void:
 	if info == null:
 		return
 	_add_watermark()
+	preload("res://scripts/tv_stream.gd").install(self, _has_arg("--tv-stream"))
 	if OS.get_name() == "Windows":
 		# Autoload ready runs after Godot's native initialization.
 		var crash_error: String = info.install_crash_handler()

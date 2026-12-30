@@ -7,6 +7,7 @@
 # library is built for the host's architecture (arm64 on Apple silicon, x86_64 on an Intel Mac; godot/openbfme.gdextension lists arm64 only).
 # Environment: OPENBFME_MACOS_DIR (the build folder, default <repo>/engine/build, the folder build.bat uses), BUILD_TYPE (default Release),
 # JOBS (default: every core), GODOT (default /Applications/Godot.app/Contents/MacOS/Godot),
+# OPENBFME_NXTV_ROOT (optional: nxnative's dm/tvlib directory, builds playing on an Apple TV in, docs/MACOS.md),
 # OPENBFME_MACOS_APP (default <build>/macos/OpenBFME.app), GODOT_MACOS_TEMPLATE (optional cached macos.zip).
 #
 # The minimum macOS is 26.0: std::from_chars of a double (leanumeric.cpp, AptValue.cpp, AptFile.cpp) is in Apple's libc++ from macOS 26 on.
@@ -38,7 +39,7 @@ B=$(cd "$B" && pwd)
 LIB="$ROOT/godot/bin/openbfme.macos.template_debug.$ARCH.dylib"
 rm -f "$LIB"
 cmake -S "$ROOT/engine" -B "$B" -G Ninja -DCMAKE_BUILD_TYPE="$BUILD_TYPE" -DCMAKE_OSX_ARCHITECTURES="$ARCH" \
-  -DCMAKE_OSX_DEPLOYMENT_TARGET="$MIN_MACOS" || fail "cmake could not configure $B"
+  -DCMAKE_OSX_DEPLOYMENT_TARGET="$MIN_MACOS" -DOPENBFME_NXTV_ROOT="${OPENBFME_NXTV_ROOT:-}" || fail "cmake could not configure $B"
 cmake --build "$B" -j"$JOBS" --target openbfme openbfme_tests || fail "the build failed"
 
 [ -f "$LIB" ] || fail "the build wrote no $LIB"
@@ -46,11 +47,24 @@ cmake --build "$B" -j"$JOBS" --target openbfme openbfme_tests || fail "the build
 # the export list keeps every symbol local but the entry point (engine/CMakeLists.txt, as the Linux version script does)
 exports=$(xcrun nm -gU "$LIB" | awk '{print $3}' | tr '\n' ' ')
 [ "$exports" = "_openbfme_library_init " ] || fail "$LIB exports more than openbfme_library_init: ${exports:0:300}"
+# libnxtv's own frameworks and libraries, in a build that has it
+nxtv_deps=()
+[ -z "${OPENBFME_NXTV_ROOT:-}" ] || nxtv_deps=(
+    "/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation"
+    "/System/Library/Frameworks/CoreMedia.framework/Versions/A/CoreMedia"
+    "/System/Library/Frameworks/CoreVideo.framework/Versions/A/CoreVideo"
+    "/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation"
+    "/System/Library/Frameworks/IOSurface.framework/Versions/A/IOSurface"
+    "/System/Library/Frameworks/Metal.framework/Versions/A/Metal"
+    "/System/Library/Frameworks/Network.framework/Versions/A/Network"
+    "/System/Library/Frameworks/Security.framework/Versions/A/Security"
+    "/System/Library/Frameworks/VideoToolbox.framework/Versions/A/VideoToolbox"
+  )
 # Only these system dependencies: AppKit and its Objective-C runtime serve the native trackpad monitor.
 # Compare sorted inventories: link order does not change the dependency contract.
 deps=$(xcrun otool -L "$LIB" | tail -n +3 | awk '{print $1}' | LC_ALL=C sort)
 expected_deps=$(printf '%s\n' "/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit" \
-  "/usr/lib/libc++.1.dylib" "/usr/lib/libSystem.B.dylib" "/usr/lib/libobjc.A.dylib" | LC_ALL=C sort)
+  "/usr/lib/libc++.1.dylib" "/usr/lib/libSystem.B.dylib" "/usr/lib/libobjc.A.dylib" ${nxtv_deps[@]+"${nxtv_deps[@]}"} | LC_ALL=C sort)
 [ "$deps" = "$expected_deps" ] || fail "$LIB has unexpected macOS dependencies: $deps"
 
 if [ ! -f "$B/audio_fixtures/mono_44k.mp3.bin" ]; then

@@ -1,5 +1,7 @@
 ## Initial controller support through the existing keyboard/mouse input paths.
 extends Node
+
+const TvStreaming := preload("res://scripts/tv_stream.gd")
 signal input_generated(event: InputEvent)
 signal palette_toggled(open: bool)
 signal controller_disconnected
@@ -114,7 +116,7 @@ func _mouse(button: MouseButton, pressed: bool) -> void:
 	var event := InputEventMouseButton.new()
 	event.button_index = button
 	event.pressed = pressed
-	event.position = get_viewport().get_mouse_position()
+	event.position = _to_window() * get_viewport().get_mouse_position()
 	event.global_position = event.position
 	input_generated.emit(event)
 
@@ -461,15 +463,19 @@ func _finish_construction_hold() -> void:
 	_pan_resume_remaining = placement_resume_delay
 	_wait_stick_neutral = true
 
+## Input.parse_input_event takes the window's coordinates; they are not the viewport's when the picture has a size of its own (the resolution option, a TV).
+func _to_window() -> Transform2D:
+	return get_viewport().get_screen_transform()
+
 func _pin_cursor() -> void:
 	var position := get_viewport().get_visible_rect().get_center()
 	var old := get_viewport().get_mouse_position()
 	if old != position:
-		Input.warp_mouse(position)
+		TvStreaming.warp_mouse(_to_window() * position)
 	var motion := InputEventMouseMotion.new()
-	motion.position = position
-	motion.global_position = position
-	motion.relative = position - old
+	motion.position = _to_window() * position
+	motion.global_position = motion.position
+	motion.relative = _to_window().basis_xform(position - old)
 	input_generated.emit(motion)
 
 func _camera_stick(right: Vector2, delta: float) -> void:
@@ -536,11 +542,11 @@ func _process(delta: float) -> void:
 	elif right.length_squared() > 0:
 		var old := get_viewport().get_mouse_position()
 		var position := (old + right * cursor_speed * delta).clamp(Vector2.ZERO, get_viewport().get_visible_rect().size - Vector2.ONE)
-		Input.warp_mouse(position)
+		TvStreaming.warp_mouse(_to_window() * position)
 		var motion := InputEventMouseMotion.new()
-		motion.position = position
-		motion.global_position = position
-		motion.relative = position - old
+		motion.position = _to_window() * position
+		motion.global_position = motion.position
+		motion.relative = _to_window().basis_xform(position - old)
 		motion.button_mask = MOUSE_BUTTON_MASK_LEFT if _held_mouse.has(MOUSE_BUTTON_LEFT) else 0
 		input_generated.emit(motion)
 	if not playing:

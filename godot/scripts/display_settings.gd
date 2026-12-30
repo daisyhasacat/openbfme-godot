@@ -11,6 +11,7 @@
 ##   vsync          on | off | adaptive | mailbox             (DisplayServer vsync modes; the screen offers the first three, mailbox stays a file / --vsync value)
 ##   max_fps        0 (no limit) or a frame cap in frames per second (Engine.max_fps)
 ##   show_fps       the frame-rate counter (scripts/fps_overlay.gd; F10 toggles it)
+##   tv_stream      offer the game to a paired Apple TV (scripts/tv_stream.gd; macOS builds with TV streaming; read at start)
 ##   render_scale   0.5 .. 1.0, the 3D view's resolution as a fraction of the window's (Viewport.scaling_3d_scale); the menus and the HUD (2D) stay sharp
 ##   scaler         bilinear | fsr | fsr2   (Viewport.scaling_3d_mode). The game's renderer is Forward+ (project.godot), which has all three; Godot's
 ##                  Mobile renderer has no FSR 2 and the Compatibility renderer bilinear only, so a scaler the renderer lacks is reported, not applied.
@@ -52,6 +53,7 @@ var resolution := Vector2i.ZERO
 var vsync := "on"
 var max_fps := 0
 var show_fps := false
+var tv_stream := false
 var render_scale := 1.0
 var scaler := "bilinear"
 var preset := "auto"
@@ -74,7 +76,7 @@ static func default_path() -> String:
 
 
 func to_dict() -> Dictionary:
-	return {"window_mode": window_mode, "resolution": resolution_text(resolution), "vsync": vsync, "max_fps": max_fps, "show_fps": show_fps,
+	return {"window_mode": window_mode, "resolution": resolution_text(resolution), "vsync": vsync, "max_fps": max_fps, "show_fps": show_fps, "tv_stream": tv_stream,
 		"render_scale": render_scale, "scaler": scaler, "preset": preset, "probe": probe}
 
 
@@ -132,6 +134,11 @@ func from_dict(d: Dictionary) -> void:
 					show_fps = v
 				else:
 					errors.append("show_fps = %s: not true / false" % str(v))
+			"tv_stream":
+				if v is bool:
+					tv_stream = v
+				else:
+					errors.append("tv_stream = %s: not true / false" % str(v))
 			"render_scale":
 				if (v is float or v is int) and float(v) >= SCALE_MIN - 0.0001 and float(v) <= SCALE_MAX + 0.0001:
 					render_scale = clampf(float(v), SCALE_MIN, SCALE_MAX)

@@ -662,6 +662,7 @@ add_library(openbfme SHARED
     # APT-3: the retail menus on screen
     src/GodotDevice/GodotAptPlayer.cpp
     src/GodotDevice/GodotMouse.cpp
+    src/GodotDevice/GodotTvStream.cpp
     src/GodotDevice/GodotInGameHud.cpp
     src/GodotDevice/GodotPlacementGhost.cpp # BUILD-5
     ${OPENBFME_BLOBSHADOW1_DEVICE_SOURCES} # BLOBSHADOW-1
@@ -696,6 +697,20 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
     target_sources(openbfme PRIVATE src/GodotDevice/MacOSTrackpad.mm)
     target_compile_options(openbfme PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>) # ARC for the Objective-C++ trackpad monitor only, no per-file list
     target_link_libraries(openbfme PRIVATE "-framework AppKit")
+    # Playing on an Apple TV (docs/MACOS.md): nxnative's libnxtv, built from its checkout by its own Makefile
+    set(OPENBFME_NXTV_ROOT "" CACHE PATH "nxnative's dm/tvlib directory: builds the TV streaming in (empty: without)")
+    if(OPENBFME_NXTV_ROOT)
+        if(NOT EXISTS "${OPENBFME_NXTV_ROOT}/nxtv.h")
+            message(FATAL_ERROR "OPENBFME_NXTV_ROOT has no nxtv.h: ${OPENBFME_NXTV_ROOT}")
+        endif()
+        set(OPENBFME_NXTV_LIB "${CMAKE_BINARY_DIR}/nxtv/libnxtv.a")
+        add_custom_target(openbfme_nxtv COMMAND make -s -C "${OPENBFME_NXTV_ROOT}" "B=${CMAKE_BINARY_DIR}/nxtv" "MIN=${CMAKE_OSX_DEPLOYMENT_TARGET}"
+            BYPRODUCTS "${OPENBFME_NXTV_LIB}" VERBATIM)
+        add_dependencies(openbfme openbfme_nxtv)
+        set_source_files_properties(src/GodotDevice/GodotTvStream.cpp PROPERTIES COMPILE_DEFINITIONS OPENBFME_TV_STREAM INCLUDE_DIRECTORIES "${OPENBFME_NXTV_ROOT}")
+        target_link_libraries(openbfme PRIVATE "${OPENBFME_NXTV_LIB}" "-framework Metal" "-framework Network" "-framework Security" "-framework VideoToolbox"
+            "-framework CoreMedia" "-framework CoreVideo" "-framework IOSurface")
+    endif()
 endif()
 
 if(UNIX AND NOT APPLE)

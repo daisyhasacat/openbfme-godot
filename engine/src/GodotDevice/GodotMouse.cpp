@@ -3,6 +3,7 @@
 // Godot's native cursor adapter for the retail Mouse/Win32Mouse cursor resources.
 
 #include "GodotDevice/GodotMouse.h"
+#include "GodotDevice/GodotTvStream.h"
 
 #include "Common/ArchiveFileSystem.h"
 
@@ -94,6 +95,7 @@ void GodotMouse::updateCursor(double delta, const std::string &wanted, float scr
 				m_blankCursor->fill(Color(0, 0, 0, 0));
 			}
 			Input::get_singleton()->set_custom_mouse_cursor(m_blankCursor, Input::CURSOR_ARROW, Vector2());
+			TvStream::setPointer(Ref<Image>(), Vector2());
 			m_cursorHidden = true;
 			m_cursorShown.unref();
 		}
@@ -153,6 +155,7 @@ void GodotMouse::updateCursor(double delta, const std::string &wanted, float scr
 		if (wanted != m_cursorName || direction != m_cursorDirection || m_cursorHidden || m_cursorShown.is_valid())
 		{
 			Input::get_singleton()->set_custom_mouse_cursor(Ref<Resource>(), Input::CURSOR_ARROW, Vector2());
+			TvStream::setPointer(Ref<Image>(), Vector2());
 			m_cursorName = wanted;
 			m_cursorDirection = direction;
 			m_cursorHidden = false;
@@ -185,6 +188,7 @@ void GodotMouse::updateCursor(double delta, const std::string &wanted, float scr
 	Input::get_singleton()->set_custom_mouse_cursor(set.frames[(size_t)frame], Input::CURSOR_ARROW, Vector2((float)hx, (float)hy));
 	m_cursorShown = set.frames[(size_t)frame];
 	m_cursorHot = Vector2((float)hx, (float)hy);
+	TvStream::setPointer(m_cursorShown, m_cursorHot);
 }
 
 Dictionary GodotMouse::getCursorImage(bool includeImage) const

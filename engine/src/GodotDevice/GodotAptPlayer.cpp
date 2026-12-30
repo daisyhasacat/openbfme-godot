@@ -83,6 +83,7 @@
 #include "GodotDevice/GodotGameStart.h"
 #include "GodotDevice/GodotGameWorld.h"
 #include "GodotDevice/GodotMouse.h"
+#include "GodotDevice/GodotTvStream.h"
 #include "GodotDevice/GodotLivingWorld.h"
 #include "GameClient/LivingWorldScoreScreen.h"
 #include "GodotDevice/GodotRetailFileSystem.h"
@@ -6808,7 +6809,7 @@ void AptMenuPlayer::syncNav() const
 	// Keep the spatial navigator off that movie and its animated submenus.
 	m->shell->nav->setMenu(top && top->filename() != "MainMenu.apt" && top->isMenu() && !top->isHidden() && top->level() >= 0 ? top->level() : -1, top);
 	m->shell->nav->setControllerResults(top && top->filename() == "TimeLine.apt" &&
-		!Input::get_singleton()->get_connected_joypads().is_empty());
+		(TvStream::has_controllers() || !Input::get_singleton()->get_connected_joypads().is_empty()));
 }
 
 bool AptMenuPlayer::modal_menu() const

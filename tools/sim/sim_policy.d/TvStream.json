@@ -1,0 +1,6 @@
+[
+ {
+  "glob": "src/GodotDevice/GodotTvStream.cpp",
+  "reason": "The picture, sound and controllers of a game shown on an Apple TV: presentation and client input only, never simulation state"
+ }
+]

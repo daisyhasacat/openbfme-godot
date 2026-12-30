@@ -245,6 +245,24 @@ version alone does not guarantee reference-identical output on macOS. Copy
 validated reference fixtures when local generation differs; do not rewrite the
 golden data to suppress the warning.
 
+## Playing on an Apple TV
+
+Not retail, optional, and off by default. A build made with
+`OPENBFME_NXTV_ROOT=<nxnative checkout>/dm/tvlib bash tools/release/build_macos.sh`
+can offer the running game to nxnative's app on an Apple TV on the local
+network. The TV shows the picture, plays the sound and sends its controllers;
+the Mac's window is invisible and silent meanwhile. Turn it on with
+`tv_stream=true` under `[display]` in `openbfme-display.cfg`, or start the game
+with `-- --tv-stream`. A TV that is not paired yet asks for the code the Mac
+shows.
+
+`engine/src/GodotDevice/GodotTvStream.cpp` holds all of it. While a TV watches,
+Godot's render loop is off and the node draws the frames itself without
+presenting them, at the TV's resolution and paced by its refresh; the finished viewport texture is
+copied to the encoder on Godot's own Metal queue. The last effect of the Master
+bus takes the sound. The controllers arrive as joypad events of devices 8 to 11.
+It is presentation and client input only and never writes simulation state.
+
 ## Historical: build the universal extension
 
 macOS only. Run from the repository root, with a clean checkout of the intended

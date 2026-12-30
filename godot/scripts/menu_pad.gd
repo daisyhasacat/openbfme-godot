@@ -109,7 +109,8 @@ func _move_pointer(stick: Vector2, delta: float) -> void:
 	if position == old:
 		return
 	mouse_mode = true
-	get_viewport().warp_mouse(position)
+	if not (ClassDB.class_exists("TvStream") and ClassDB.class_call_static("TvStream", "is_window_hidden")): # on a TV only: the pointer here is not the player's
+		get_viewport().warp_mouse(position)
 	var screen_transform := get_viewport().get_screen_transform()
 	var motion := InputEventMouseMotion.new()
 	motion.position = screen_transform * position
