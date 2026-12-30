@@ -27,7 +27,14 @@ var _source: Node
 var _elapsed := 0.0
 var _render_hash := -1
 var _render_evil := false
+var _evil_source: Node
 var _owns_store := false
+var _pyramid: Array = [] # the store's own buttons on the screen: {key, position, entry}
+var _pyramid_key := "" # the highlighted one
+var _pyramid_opened_at := 0
+var _pyramid_failed := false
+var _pyramid_ring: TextureRect
+var _pyramid_glyph: TextureRect
 var _native_layout_active := false
 var _was_playing := false
 var _armed_focus := ""
@@ -46,6 +53,14 @@ func _ready() -> void:
 	_reticle.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_reticle.hide()
 	add_child(_reticle)
+	_pyramid_ring = TextureRect.new()
+	_pyramid_glyph = TextureRect.new()
+	_pyramid_glyph.texture = preload("res://scripts/controller_art.gd").texture("a_button")
+	for mark: TextureRect in [_pyramid_ring, _pyramid_glyph]:
+		mark.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		mark.hide()
+		add_child(mark)
 	_keyboard_hint = Label.new()
 	_keyboard_hint.text = "Keyboard controller mode · hold Tab for commands · \\ to disable"
 	_keyboard_hint.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
@@ -98,6 +113,12 @@ func _ready() -> void:
 			live.set_controller_layout(false)
 		_native_layout_active = false)
 	bridge.command_action.connect(action)
+	bridge.palette_sticky = func() -> bool: return _state[0] == "powers"
+	bridge.cursor_pinned.connect(func(position: Vector2, acting: bool) -> void:
+		var live: Node = hud.call()
+		# the HUD learns the position itself: an event would reach it a frame late, after a stray one of the system's pointer
+		if live != null and live.has_method("inject_mouse_move") and live.is_ready() and (acting or live.is_logic_held()):
+			live.inject_mouse_move(position))
 	bridge.formation = func(operation: String, direction: Vector2) -> bool:
 		var live: Node = hud.call()
 		return live.controller_formation(operation, direction) if live != null and live.has_method("controller_formation") else false
@@ -183,17 +204,23 @@ func _navigate(value: String) -> void:
 func _toggle(open: bool) -> void:
 	if Engine.get_meta("adaptive_hud_replaces_native", false):
 		_panel.hide()
+		_owns_store = false
+		_leave_pyramid()
 		return
 	if open:
 		_palette_opened_at = Time.get_ticks_msec()
 	_panel.visible = open
 	if not open:
+		if _state[0] == "powers":
+			_state = PackedStringArray(["commands", "commands", "1", "1", "1"]) # RT opens on the selection's commands again
+			_navigate("backPalette")
 		_armed_focus = ""
 		_clear_native_tooltip()
 		var live: Node = hud.call()
 		if _owns_store and live != null and live.is_ready():
 			live.close_spell_store()
 		_owns_store = false
+		_leave_pyramid()
 		return
 	_render_hash = -1
 	_refresh()
@@ -241,6 +268,8 @@ func _process(delta: float) -> void:
 	_keyboard_hint.visible = bridge.keyboard_mode and bridge._gameplay() and not _panel.visible
 	if not _panel.visible:
 		return
+	if _pyramid_ring.visible:
+		_pyramid_ring.texture = preload("res://scripts/controller_art.gd").frame("select_ring") # the store is blue: the warm one stands out
 	var art_scale := get_viewport().get_visible_rect().size.y / 1080.0
 	_shortcut_art.position = Vector2(50 * art_scale, get_viewport().get_visible_rect().size.y - 550 * art_scale)
 	_shortcut_art.size = Vector2(320, 200) * art_scale
@@ -264,7 +293,8 @@ func _sync_selection(live: Node) -> void:
 		_focused = ""
 	_selected = selected
 	_render_hash = -1
-	_navigate("backPalette")
+	if _state[0] != "powers": # the powers are the player's, not the selection's
+		_navigate("backPalette")
 
 func _refresh() -> void:
 	var live: Node = hud.call()
@@ -276,6 +306,10 @@ func _refresh() -> void:
 		_icons.clear()
 		_favorites.clear()
 	_sync_selection(live)
+	if _owns_store and not live.get_spellbook_state().get("store", {}).get("open", false):
+		_owns_store = false # its own Accept, or Escape, closed it
+	if _refresh_pyramid(live):
+		return
 	_entries.clear()
 	match _state[0]:
 		"commands":
@@ -299,15 +333,14 @@ func _refresh() -> void:
 			var store: Dictionary = spells.get("store", {})
 			if _owns_store and store.get("open", false):
 				var sciences: Array = store.get("sciences", [])
-				for i in sciences.size():
-					if not str(sciences[i]).is_empty():
-						_entries.append({"name": "%s · %s" % [sciences[i], store.states[i]], "purchase": i})
+				for power in store.get("purchase_entries", []):
+					var index := int(power.purchase)
+					if index < sciences.size() and not str(sciences[index]).is_empty():
+						_entries.append(power.merged({"name": sciences[index], "description": power.get("detail", "")}))
 			else:
-				_entries.append({"name": "Buy powers", "store": true})
-				var slots: Array = spells.get("slots", [])
-				for i in slots.size():
-					if slots[i] != "_unused" and int(spells.slot_buttons[i]) >= 0:
-						_entries.append({"name": "Power %d · %s" % [i + 1, slots[i]], "spell": i})
+				_entries.append({"name": "Buy powers", "store": true, "art": "buy_powers"})
+				for power in spells.get("power_entries", []):
+					_entries.append(power.merged({"name": "Power %d" % (int(power.spell) + 1)}))
 		"favorites":
 			if not _favorites.is_empty():
 				_entries.append({"name": "Recall saved group (%d)" % _favorites.size(), "favorite": true})
@@ -346,10 +379,12 @@ func _render() -> void:
 				button.update_production(int(_entries[i].get("queued", 0)), float(_entries[i].get("timer", -1.0)))
 		return
 	_render_hash = signature
-	_render_evil = bool(_source.get_state().get("controller_evil", false)) if _source.has_method("get_state") else false
+	if _evil_source != _source: # one side a match, and get_state() is a costly report of everything
+		_evil_source = _source
+		_render_evil = bool(_source.get_state().get("controller_evil", false)) if _source.has_method("get_state") else false
 	_clear(_commands)
 	_clear(_shortcuts)
-	_title.text = ("Hold Tab · arrows navigate · Enter select · Backspace cancel · X save group · Y back · %s" if bridge.keyboard_mode else "RT · %s   ◀ ▶ commands   ▲ ▼ shortcuts   A select   B cancel queue   X save group   Y back") % _state[0].capitalize()
+	_title.text = _hint()
 	if _entries.is_empty():
 		var empty := Label.new()
 		empty.text = "X: save selection" if _state[0] == "favorites" else "No available entries"
@@ -365,6 +400,8 @@ func _render() -> void:
 			if not _icons.has(image):
 				_icons[image] = _source.get_command_icon(image)
 			button.artwork = _icons[image]
+		elif entry.has("art"):
+			button.artwork = preload("res://scripts/controller_art.gd").texture(entry.art)
 		button.tooltip_text = ""
 		button.mouse_entered.connect(func() -> void: _native_tooltip(entry))
 		button.mouse_exited.connect(_selection_tooltip)
@@ -399,6 +436,115 @@ func _render() -> void:
 			action("pressCommand"))
 		_shortcuts.add_child(button)
 	_selection_tooltip()
+
+const PYRAMID_STEPS := {"previousCommand": Vector2.LEFT, "nextCommand": Vector2.RIGHT, "shortcutUp": Vector2.UP, "shortcutDown": Vector2.DOWN}
+
+## Powers are bought in the store's own pyramid. The bottom row only stands in for one whose buttons cannot be found.
+func _in_pyramid() -> bool:
+	return _owns_store and not _pyramid_failed
+
+func _leave_pyramid() -> void:
+	_pyramid.clear()
+	_pyramid_key = ""
+	bridge.pointer_target = Vector2.INF
+	_pyramid_ring.hide()
+	_pyramid_glyph.hide()
+	for part: Control in [_bottom, _shortcuts, _shortcut_art]:
+		part.show()
+
+## Finds the pyramid's buttons, which fade in one after another, and keeps the pointer on the highlighted one: the movie lights it up and
+## describes it, as under a mouse. False: the bottom row is shown.
+func _refresh_pyramid(live: Node) -> bool:
+	if not _in_pyramid():
+		_leave_pyramid()
+		return false
+	var store: Dictionary = live.get_spellbook_state().store
+	var clips := "_level%d.SpellStore.Buttons." % int(store.level)
+	_pyramid.clear()
+	for power in store.purchase_entries:
+		_find_pyramid_button(live, str(power.purchase), clips + "Spell%d" % (int(power.purchase) + 1), power)
+	if _pyramid.is_empty():
+		if Time.get_ticks_msec() - _pyramid_opened_at > 5000:
+			printerr("CONTROLLER UI: the power store shows no buttons under ", clips, "; its powers are in the bottom row")
+			_pyramid_failed = true
+			_leave_pyramid()
+			return false
+	for name_text: String in ["Reset", "Accept"]:
+		_find_pyramid_button(live, name_text, clips + "ButtonsMain." + name_text, {})
+	for part: Control in [_bottom, _shortcuts, _shortcut_art]:
+		part.hide()
+	_clear_native_tooltip()
+	var found := _pyramid.filter(func(button) -> bool: return button.key == _pyramid_key)
+	if found.is_empty():
+		found = _pyramid.filter(func(button) -> bool: return int(button.entry.get("state", 0)) == 1)
+	if found.is_empty():
+		found = _pyramid
+	if not found.is_empty():
+		_highlight_pyramid(found[0])
+	return true
+
+func _find_pyramid_button(live: Node, key: String, path: String, entry: Dictionary) -> void:
+	var at: Dictionary = live.find_button_window(path)
+	if at.found:
+		_pyramid.append({"key": key, "position": Vector2(at.x, at.y), "entry": entry})
+
+func _highlight_pyramid(button: Dictionary) -> void:
+	_pyramid_key = button.key
+	bridge.pointer_target = button.position
+	var unit := get_viewport().get_visible_rect().size.y / 720.0
+	var power: bool = not button.entry.is_empty()
+	_pyramid_ring.visible = power
+	_pyramid_ring.size = Vector2.ONE * 96.0 * unit
+	_pyramid_ring.position = button.position - _pyramid_ring.size * 0.5
+	_pyramid_glyph.visible = true
+	_pyramid_glyph.size = Vector2.ONE * 18.0 * unit
+	_pyramid_glyph.position = button.position + (Vector2(20, 14) if power else Vector2(28, 2)) * unit
+
+## The nearest button that way. Sideways stays on the row; up and down reach the next row wherever its buttons stand.
+func _step_pyramid(way: Vector2) -> void:
+	var from := bridge.pointer_target as Vector2
+	var best: Dictionary = {}
+	var best_cost := INF
+	for button in _pyramid:
+		var step: Vector2 = button.position - from
+		var along := step.dot(way)
+		var across := absf(step.dot(way.orthogonal()))
+		if along < get_viewport().get_visible_rect().size.y * 0.03 or (way.x != 0.0 and across > along * 0.5):
+			continue
+		if along * 2.0 + across < best_cost:
+			best_cost = along * 2.0 + across
+			best = button
+	if not best.is_empty():
+		_highlight_pyramid(best)
+
+func _press_pyramid() -> void:
+	var button: Dictionary = {}
+	for candidate in _pyramid:
+		if candidate.key == _pyramid_key: button = candidate
+	if button.is_empty():
+		return # still fading in
+	if not button.entry.is_empty():
+		_activate(button.entry, false)
+	elif button.key == "Accept":
+		_source.close_spell_store()
+		_owns_store = false
+	else:
+		var live := _source
+		live.inject_mouse_move(button.position)
+		live.inject_mouse_button(MOUSE_BUTTON_LEFT, true, button.position, false)
+		await get_tree().process_frame # the movie sees the press before the release
+		if is_instance_valid(live):
+			live.inject_mouse_button(MOUSE_BUTTON_LEFT, false, button.position, false)
+
+## The line over the commands. The powers have no native tooltip of their own, so their page also names the highlighted one.
+func _hint() -> String:
+	if _state[0] == "powers":
+		var line := "Buy powers" if _owns_store else "Powers"
+		if _state[1] == "commands" and not _entries.is_empty():
+			var entry: Dictionary = _entries[clampi(int(_state[2]) - 1, 0, _entries.size() - 1)]
+			line += " · " + _entry_tooltip(entry).replace("\n", " · ")
+		return line + ("   ◀ ▶ choose   Enter select   Backspace back" if bridge.keyboard_mode else "   ◀ ▶ choose   A select   B back")
+	return ("Hold Tab · arrows navigate · Enter select · Backspace cancel · X save group · Y back · %s" if bridge.keyboard_mode else "RT · %s   ◀ ▶ commands   ▲ ▼ shortcuts   A select   B cancel queue   X save group   Y back") % _state[0].capitalize()
 
 func action(value: String) -> void:
 	if Engine.get_meta("adaptive_hud_replaces_native", false) and bridge.palette_open:
@@ -438,6 +584,16 @@ func action(value: String) -> void:
 	if _owns_store and value in ["rightPressCommand", "backPalette"]:
 		_source.close_spell_store()
 		_owns_store = false
+		_refresh()
+		return
+	if bridge._palette_latched and value in ["rightPressCommand", "backPalette"]:
+		bridge.close_palette()
+		return
+	if _in_pyramid():
+		if value == "pressCommand":
+			await _press_pyramid()
+		elif PYRAMID_STEPS.has(value):
+			_step_pyramid(PYRAMID_STEPS[value])
 		_refresh()
 		return
 	if _owns_store and value in ["shortcutUp", "shortcutDown"]:
@@ -501,15 +657,17 @@ func _activate(entry: Dictionary, cancel: bool) -> void:
 	# Reference palantir.lua: an armed preview/ability confirms its world target.
 	if not cancel and (entry.has("slot") or entry.has("spell")) and _source.has_method("get_placement"):
 		var placement: Dictionary = _source.get_placement()
-		var state: Dictionary = _source.get_state()
-		if placement.get("placing", false) or state.get("gui_command", false):
-			var position := get_viewport().get_mouse_position()
+		if placement.get("placing", false) or _command_waits(_source):
+			var position: Vector2 = bridge.pointer_position()
 			_source.inject_mouse_button(MOUSE_BUTTON_LEFT, true, position, false)
 			_source.inject_mouse_button(MOUSE_BUTTON_LEFT, false, position, false)
 			return
 	if entry.has("store"):
 		if not cancel:
 			_owns_store = _source.open_spell_store()
+			_pyramid_opened_at = Time.get_ticks_msec()
+			_pyramid_failed = false
+			_pyramid_key = ""
 	elif entry.has("purchase"):
 		if not cancel:
 			_source.spell_store_click(entry.purchase)
@@ -518,16 +676,16 @@ func _activate(entry: Dictionary, cancel: bool) -> void:
 			_source.select_controller_group(PackedInt64Array([entry.id]))
 	elif entry.has("spell"):
 		if not cancel:
-			_source.press_spell_slot(entry.spell)
+			# out of the way: a power that needs a target is aimed with the left stick and A
+			if int(entry.state) == 1 and _source.press_spell_slot(entry.spell):
+				bridge.close_palette()
 	elif entry.has("favorite"):
 		if not cancel:
 			_source.select_controller_group(_favorites)
 	else:
 		_source.activate_command(entry.slot, entry.in_palantir, cancel)
 		if not cancel and not bridge.placement_requires_hold and entry.get("command", "") == "DOZER_CONSTRUCT":
-			bridge._pad_trigger = false
-			bridge._keyboard_trigger = false
-			bridge._update_keyboard_mode()
+			bridge.close_palette()
 
 func _focus_selection() -> void:
 	if not object_info.is_valid():
@@ -608,8 +766,13 @@ func _clear_native_tooltip() -> void:
 func _show_tooltip(_text: String) -> void:
 	_clear_native_tooltip()
 
+## A command waits for its target. Asked every frame, so not of get_state(): that report also composes every selection circle into one picture, anew for each
+## step of a moving selection.
+func _command_waits(live: Node) -> bool:
+	return not str(live.beacon_state().get("gui_command", "")).is_empty()
+
 func _update_reticle(live: Node, active: bool) -> void:
-	_reticle.visible = active and live != null and live.has_method("get_cursor_image")
+	_reticle.visible = active and live != null and live.has_method("get_cursor_image") and not _in_pyramid()
 	if _reticle.visible:
 		if not _cursor_hidden:
 			Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
@@ -619,7 +782,6 @@ func _update_reticle(live: Node, active: bool) -> void:
 			_reticle.hide()
 			return
 		var cursor: Dictionary = live.get_cursor_image()
-		var state: Dictionary = live.get_state()
 		var native := str(cursor.get("name", "")).to_lower()
 		var name_text := "reticle"
 		var target: Dictionary = live.get_controller_target(bridge.selection_assist_radius) if live.has_method("get_controller_target") else {}
@@ -629,7 +791,7 @@ func _update_reticle(live: Node, active: bool) -> void:
 			name_text = "reticle_a"
 		elif "invalid" in native or "notallowed" in native or "nobomb" in native:
 			name_text = "reticle_invalid"
-		elif state.get("gui_command", false):
+		elif _command_waits(live):
 			name_text = "reticle_ability"
 		elif "hostile2" in native or "capture" in native:
 			name_text = "reticle_capture"
@@ -645,8 +807,8 @@ func _update_reticle(live: Node, active: bool) -> void:
 			name_text = "reticle_a"
 		_reticle.texture = preload("res://scripts/controller_art.gd").frame(name_text, 15.0)
 		_reticle.size = Vector2.ONE * (48.0 * get_viewport().get_visible_rect().size.y / 720.0)
-		_reticle.position = get_viewport().get_mouse_position() - _reticle.size * 0.5
+		_reticle.position = bridge.pointer_position() - _reticle.size * 0.5
 		move_child(_reticle, get_child_count() - 1)
-	elif _cursor_hidden:
+	elif _cursor_hidden and not (active and _in_pyramid()):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		_cursor_hidden = false

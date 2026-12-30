@@ -11,9 +11,11 @@ class FakeHud extends Node:
 	var attack_available := false
 	var placing := false
 	var sell_first := false
+	var pyramid := true # the store's own buttons can be found
 	func get_placement() -> Dictionary: return {"placing":placing,"has_ghost":placing}
 	func get_cursor_image() -> Dictionary: return {"name":"Select"}
-	func get_state() -> Dictionary: return {"gui_command":false}
+	func get_state() -> Dictionary: return {}
+	func beacon_state() -> Dictionary: return {"gui_command":""}
 	func get_controller_target(_radius: float) -> Dictionary: return {"can_select":selection_available,"can_attack":attack_available}
 	func is_ready() -> bool: return true
 	func get_command_buttons() -> Array:
@@ -24,7 +26,14 @@ class FakeHud extends Node:
 	func get_command_icon(_name: String): return null
 	func get_controller_objects(_role: String) -> Array: return [{"id":42,"name":"Builder"}]
 	func get_spellbook_state() -> Dictionary:
-		return {"slots": [], "slot_buttons": [], "store": {"open": store_open, "sciences": ["Heal"], "states": ["_up"]}}
+		return {"power_entries": [{"spell":3,"image":"","title":"Heal","state":4,"timer":0.5}, {"spell":5,"image":"","title":"Rally","state":1,"timer":1.0}],
+			"store": {"open": store_open, "level": 2, "sciences": ["Heal"], "states": ["_up"], "purchase_entries": [{"purchase":0,"image":"","title":"Heal","detail":"5 power points","state":1}]}}
+	func find_button_window(path: String) -> Dictionary:
+		var places := {"_level2.SpellStore.Buttons.Spell1": Vector2(500, 200), "_level2.SpellStore.Buttons.ButtonsMain.Reset": Vector2(560, 640), "_level2.SpellStore.Buttons.ButtonsMain.Accept": Vector2(690, 640)}
+		return {"found": true, "x": places[path].x, "y": places[path].y} if pyramid and places.has(path) else {"found": false}
+	func press_spell_slot(slot: int) -> bool:
+		activated.append(["power",slot])
+		return true
 	func open_spell_store() -> bool:
 		store_open = true
 		return true
@@ -152,8 +161,47 @@ func _run() -> void:
 	assert(live.store_open)
 	ui.action("pressCommand")
 	assert(live.activated.back() == ["purchase",0])
+	# The powers are bought in the pyramid itself: the pointer goes to its buttons, and no row covers Reset and Accept.
+	assert(not ui._bottom.visible and bridge.pointer_target == Vector2(500, 200) and ui._pyramid_ring.visible)
+	ui.action("nextCommand")
+	assert(bridge.pointer_target == Vector2(500, 200), "nothing stands beside it")
+	ui.action("shortcutDown")
+	assert(bridge.pointer_target == Vector2(560, 640) and live.store_open)
+	ui.action("nextCommand")
+	assert(bridge.pointer_target == Vector2(690, 640))
+	ui.action("pressCommand")
+	assert(not live.store_open and ui._bottom.visible and not bridge.pointer_target.is_finite() and not ui._pyramid_glyph.visible)
+	ui.action("pressCommand")
+	assert(live.store_open and bridge.pointer_target == Vector2(500, 200))
+	ui.action("rightPressCommand")
+	assert(not live.store_open and ui._state[0] == "powers" and not bridge.pointer_target.is_finite())
+	# A store whose buttons cannot be found says so and falls back to the row.
+	live.pyramid = false
+	ui.action("pressCommand")
+	assert(not ui._bottom.visible)
+	ui._pyramid_opened_at -= 6000
+	ui._refresh()
+	assert(ui._bottom.visible and ui._entries[0].purchase == 0)
+	live.pyramid = true
 	ui.action("rightPressCommand")
 	assert(not live.store_open)
+	# The powers stay up without RT. One that is not ready does nothing; picking a ready one clears the screen to aim it.
+	bridge._palette_latched = true
+	bridge.palette_open = true
+	ui.action("nextCommand")
+	ui.action("pressCommand")
+	assert(live.activated.back() == ["purchase",0] and bridge._palette_latched)
+	live.selected_ids = [43] # another selection leaves the powers page alone
+	ui._refresh()
+	assert(ui._state[0] == "powers")
+	ui.action("nextCommand")
+	ui.action("pressCommand")
+	assert(live.activated.back() == ["power",5])
+	assert(not bridge._palette_latched and not bridge.palette_open and not ui._panel.visible)
+	assert(ui._state[0] == "commands", "RT opens on the commands again")
+	live.selected_ids = [42]
+	bridge._trigger_spent = false
+	ui._toggle(true)
 	assert(world.execute_lua("bfme.console.reload()").ok)
 	ui._refresh()
 	assert(ui._state[0] == "commands" and ui._state[2] == "1")

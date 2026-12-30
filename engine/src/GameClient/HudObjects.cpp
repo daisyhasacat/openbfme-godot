@@ -397,6 +397,10 @@ std::vector<PickHit> pickHits(const HudContext &ctx, const ICoord2D &pixel, unsi
 	{
 		return hits;
 	}
+	// The local player's selected fishing boats, looked up once and only when needed: asking every selected object about every object the ray misses made a
+	// pick cost objects x selection, several times a frame (the hover, the controller's target).
+	std::vector<const FishingUpdate *> boats;
+	bool boatsKnown = false;
 	const unsigned castMask = pickTypes | PICK_TYPE_SELECTABLE | PICK_TYPE_ENEMY | PICK_TYPE_HERO | PICK_TYPE_OWN;
 	for (Object *obj = ctx.logic.getFirstObject(); obj; obj = obj->getNextObject())
 	{
@@ -423,16 +427,29 @@ std::vector<PickHit> pickHits(const HudContext &ctx, const ICoord2D &pixel, unsi
 			// usable between the small animated fish, only for a selected fishing boat.
 			bool fishingPoint = false;
 			if (drawn == DrawablePick::Result::Miss)
-				for (ObjectID id : ctx.ui.selected())
+			{
+				if (!boatsKnown)
 				{
-					Object *boat = ctx.logic.findObjectByID(id);
-					auto *fishing = boat ? FishingUpdate::find(*boat) : nullptr;
-					if (fishing && boat->getControllingPlayer() == ctx.localPlayer() && fishing->canFish(obj))
+					boatsKnown = true;
+					for (ObjectID id : ctx.ui.selected())
+					{
+						Object *boat = ctx.logic.findObjectByID(id);
+						const FishingUpdate *fishing = boat ? FishingUpdate::find(*boat) : nullptr;
+						if (fishing && boat->getControllingPlayer() == ctx.localPlayer())
+						{
+							boats.push_back(fishing);
+						}
+					}
+				}
+				for (const FishingUpdate *fishing : boats)
+				{
+					if (fishing->canFish(obj))
 					{
 						fishingPoint = true;
 						break;
 					}
 				}
+			}
 			if (drawn == DrawablePick::Result::Unknown || fishingPoint)
 			{
 				const Shape s = shapeOf(ctx, *obj);

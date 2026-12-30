@@ -123,6 +123,88 @@ func _run() -> void:
 		check(hud.get_state().gui_command, "the ability waits")
 		hud.activate_command(building.slot, building.in_palantir, false)
 		check(hud.get_placement().placing and not hud.get_state().gui_command, "the building replaces it")
+	# A builds where the preview stood, with the system's pointer somewhere else (headless, a warp moves nothing).
+	hud.controller_cancel_pending()
+	await _select(world, porter)
+	hud.camera_look_at(Vector2(fortress.x + 500, fortress.y))
+	bridge.gameplay = func() -> bool: return true
+	bridge.device = 0
+	bridge.input_generated.connect(func(event: InputEvent) -> void: root.push_input(event))
+	ui._toggle(true)
+	if check(await _highlight(func(entry): return entry.get("command", "") == "DOZER_CONSTRUCT" and int(entry.state) == 1), "a building to place"):
+		ui._toggle(false)
+		var preview: Dictionary = {}
+		for way in 24: # the first free spot around the fortress
+			hud.camera_look_at(Vector2(fortress.x, fortress.y) + Vector2.from_angle(TAU * way / 8.0) * (600 + 150 * int(way / 8.0)))
+			bridge._pin_cursor()
+			await _frames(4)
+			preview = hud.get_placement()
+			if int(preview.legal) == 0: break
+		check(int(preview.legal) == 0, "no free spot: %s" % preview)
+		var press := InputEventJoypadButton.new()
+		press.device = 0
+		press.button_index = JOY_BUTTON_A
+		press.pressed = true
+		bridge._input(press)
+		await _frames(2)
+		check(hud.get_placement().placing, "still placing while A is held")
+		press.pressed = false
+		bridge._input(press)
+		await _frames(4)
+		world.advance(0.4)
+		var site := {}
+		for id in world.get_object_ids():
+			var object: Dictionary = world.get_object(id)
+			if object.get("owner", "") == "Player_1" and object.get("template", "") == preview.template: site = object
+		if check(not site.is_empty(), "the building was not placed: %s" % str(hud.get_message_log()).right(300)):
+			var off := Vector2(site.x, site.y).distance_to(Vector2(preview.x, preview.y))
+			check(off < 1.0, "%s built %.0f away from its preview" % [preview.template, off])
+	await _select(world, fortress.id)
+	# The powers have their own pictures: a page of plain dark circles was unreadable.
+	ui._state[0] = "commands"
+	ui._toggle(true)
+	ui.action("shortcutUp")
+	ui.action("pressCommand")
+	check(ui._state[0] == "powers", "the powers page opens")
+	check(ui._commands.get_child(0).artwork != null, "Buy powers has a picture")
+	ui.action("pressCommand")
+	# They are bought in the store's own pyramid, whose buttons fade in one after another.
+	for i in 400:
+		await _frames(1)
+		ui._refresh()
+		if ui._pyramid.size() > 2 and ui._pyramid.back().key == "Accept": break
+	check(ui._owns_store and ui._pyramid.size() > 7 and ui._pyramid.back().key == "Accept" and not ui._bottom.visible, "the pyramid: %s" % [ui._pyramid])
+	check(ui._pyramid_key == "0", "it starts on the first power for sale, not %s" % ui._pyramid_key)
+	var reached := {}
+	for way in ["nextCommand", "nextCommand", "previousCommand", "previousCommand", "shortcutDown", "previousCommand", "nextCommand", "nextCommand", "nextCommand", "shortcutDown", "previousCommand", "previousCommand", "shortcutDown", "nextCommand", "shortcutDown", "previousCommand", "nextCommand"]:
+		ui.action(way)
+		reached[ui._pyramid_key] = true
+	check(reached.size() == ui._pyramid.size(), "the D-pad reaches every button: %s" % [reached.keys()])
+	check(ui._pyramid_key == "Accept", "ending on Accept, not %s" % ui._pyramid_key)
+	for i in 8: ui.action("shortcutUp")
+	check(ui._pyramid.any(func(button) -> bool: return button.key == ui._pyramid_key and int(button.entry.get("state", 0)) == 1), "back up on a power for sale")
+	var points := int(hud.get_spellbook_state().store.points)
+	bridge._pin_cursor()
+	await _frames(10)
+	ui.action("pressCommand")
+	await _frames(4)
+	check(int(hud.get_spellbook_state().store.points) == points - 5, "A buys the highlighted power")
+	for i in 5: ui.action("shortcutDown")
+	if ui._pyramid_key == "Accept": ui.action("previousCommand")
+	check(ui._pyramid_key == "Reset", "on Reset, not %s" % ui._pyramid_key)
+	await ui.action("pressCommand")
+	for i in 400: # the movie answers when its button's press animation ends
+		await _frames(1)
+		if int(hud.get_spellbook_state().store.points) == points: break
+	check(int(hud.get_spellbook_state().store.points) == points, "Reset gives the points back")
+	for i in 5: ui.action("shortcutUp")
+	ui.action("pressCommand")
+	for i in 5: ui.action("shortcutDown")
+	if ui._pyramid_key == "Reset": ui.action("nextCommand")
+	ui.action("pressCommand")
+	await _frames(4)
+	check(not ui._owns_store and ui._bottom.visible and "MSG_PURCHASE_SCIENCE" in str(hud.get_message_log()), "Accept buys and returns to the powers")
+	ui._toggle(false)
 	print("CONTROLLER PALETTE ", "PASS" if failures == 0 else "FAIL")
 	quit(0 if failures == 0 else 1)
 

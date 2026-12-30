@@ -100,6 +100,8 @@ static func _picture(name: String, phase: float) -> String:
 		"select_ring": return _halo("#ff6a2b", "#ffc46b", phase)
 		"select_ring_good": return _halo("#4fb3ff", "#d7f0ff", phase)
 		"a_button": return "<circle cx=\"32\" cy=\"32\" r=\"28\" fill=\"%s\" stroke=\"%s\" stroke-width=\"4\"/>" % ["#2f9e44", INK] + _letter_a(32, 32, 13.0, "#ffffff", 5.5)
+		"buy_powers": # fills the square: the command button cuts its circle
+			return "<rect width=\"64\" height=\"64\" fill=\"#24405f\"/>" + _ring(22.0, "#5b86b8", 1.6) + _outlined("M32 18V46M18 32H46", GOLD, 6.0)
 		"ground_attack_good", "ground_attack_evil":
 			var color := GOLD if name.ends_with("good") else RED
 			return _outlined("M32 7A25 25 0 1 1 31.9 7Z", color, 2.6) + _outlined("M20 20 44 44M44 20 20 44M20 38 26 44M44 38 38 44", color, 3.6)

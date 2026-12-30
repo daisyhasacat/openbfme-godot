@@ -36,6 +36,8 @@ func _initialize() -> void:
 			_check(image.get_region(Rect2i(0, 0, side, side)).get_data() != image.get_region(Rect2i(side, 0, side, side)).get_data(), name_text + " moves")
 		var frame := Art.frame(name_text)
 		_check(frame != null and frame.get_width() == frame.get_height(), name_text + " gives one square frame")
+	var plus := Art.texture("buy_powers")
+	_check(plus is ImageTexture and plus.get_image().get_pixel(0, 0).a == 1.0, "buy_powers fills its square: the button cuts the circle")
 	for i in 12: # controller_ui.gd plays 0 .. 11 as the palette opens
 		var hint := Art.texture("shortcut_xbox_%02d" % i)
 		_check(hint != null and is_equal_approx(float(hint.get_width()) / hint.get_height(), 1.6), "shortcut hint %d keeps its 320 x 200 shape" % i)

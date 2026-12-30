@@ -8,6 +8,7 @@ signal camera_rotation(radians: float)
 signal camera_zoom(amount: float)
 signal camera_pan(amount: Vector2)
 signal placement_aim(direction: Vector2)
+signal cursor_pinned(position: Vector2, acting: bool) # acting: an order follows at once and must see this position
 var formation: Callable
 var _formation_held := false
 var _formation_latched := false
@@ -43,6 +44,10 @@ var camera_pan_speed := 1200.0
 var _primary_mouse := MOUSE_BUTTON_LEFT
 var _rotation_keys: Dictionary = {}
 var palette_open := false
+var pointer_target := Vector2.INF # a native button the pad points at instead of the middle of the screen (the pyramid of powers); INF: none
+var palette_sticky: Callable # () -> bool: the open page stays up when RT is let go (the powers)
+var _palette_latched := false # that page is up without RT; the next RT press, B or Y closes it
+var _trigger_spent := false # this RT hold already closed the palette: it opens nothing until RT is let go
 var keyboard_mode := false
 var _keyboard_trigger := false
 var _pad_trigger := false
@@ -114,9 +119,18 @@ func _mouse(button: MouseButton, pressed: bool) -> void:
 	var event := InputEventMouseButton.new()
 	event.button_index = button
 	event.pressed = pressed
-	event.position = get_viewport().get_mouse_position()
+	event.position = get_viewport().get_screen_transform() * pointer_position()
 	event.global_position = event.position
 	input_generated.emit(event)
+
+## Where the pad points. In a battle that is the middle of the screen, whatever the system's pointer does: macOS may move it late, not quite
+## there or not at all, and the preview, the reticle and the click must still agree.
+func pointer_position() -> Vector2:
+	if _gameplay() and pointer_target.is_finite() and not _suspended:
+		return pointer_target
+	if _gameplay() and center_cursor and not _suspended:
+		return get_viewport().get_visible_rect().get_center()
+	return get_viewport().get_mouse_position()
 
 func _release_all(preserve_snap := false) -> void:
 	_placement_tap = false
@@ -135,6 +149,7 @@ func _release_all(preserve_snap := false) -> void:
 	if not preserve_snap:
 		_left_trigger = false
 		_snap_hold = false
+		_trigger_spent = false
 	_last_primary_order = false
 	_last_primary_at = -1000
 	if _construction_held:
@@ -142,6 +157,7 @@ func _release_all(preserve_snap := false) -> void:
 	_rotation_keys.clear()
 	_keyboard_trigger = false
 	_pad_trigger = false
+	_palette_latched = false
 	if palette_open:
 		palette_open = false
 		palette_toggled.emit(false)
@@ -179,10 +195,7 @@ func _input(event: InputEvent) -> void:
 		if keyboard_mode and _gameplay() and not _suspended and event.keycode == KEY_TAB:
 			get_viewport().set_input_as_handled()
 			if not event.echo:
-				if event.pressed:
-					_release_all()
-				_keyboard_trigger = event.pressed
-				_update_keyboard_mode()
+				_trigger(event.pressed, true)
 			return
 		if keyboard_mode and palette_open and _gameplay() and not _suspended:
 			var actions := {KEY_LEFT:"previousCommand", KEY_RIGHT:"nextCommand", KEY_UP:"shortcutUp", KEY_DOWN:"shortcutDown",
@@ -211,11 +224,8 @@ func _input(event: InputEvent) -> void:
 			_track_snap()
 		elif event.axis == JOY_AXIS_TRIGGER_RIGHT:
 			var down: bool = _gameplay() and event.axis_value > 0.5 and not _suspended
-			if down != _pad_trigger:
-				if not _construction_held:
-					_release_all(true)
-				_pad_trigger = down
-				_update_keyboard_mode()
+			if down != _pad_trigger or (not down and _trigger_spent):
+				_trigger(down, false)
 		return
 	_track_snap()
 	var orders := context() == "orders"
@@ -404,6 +414,33 @@ func _analog_stick(value: Vector2) -> Vector2:
 		return Vector2.ZERO
 	return value / strength * ((minf(strength, 1.0) - deadzone) / (1.0 - deadzone))
 
+## RT (Tab in keyboard mode) went down or up.
+func _trigger(down: bool, keyboard: bool) -> void:
+	if down and _trigger_spent:
+		return
+	_trigger_spent = false
+	if down and _palette_latched:
+		close_palette()
+		_trigger_spent = true
+		return
+	var latch: bool = not down and palette_open and palette_sticky.is_valid() and palette_sticky.call()
+	if keyboard:
+		if down: _release_all()
+	elif not latch and not _construction_held:
+		_release_all(true)
+	_palette_latched = latch
+	if keyboard: _keyboard_trigger = down
+	else: _pad_trigger = down
+	_update_keyboard_mode()
+
+## Closes the palette, also under a held RT, which then opens it again only after it was let go.
+func close_palette() -> void:
+	_trigger_spent = _pad_trigger or _keyboard_trigger
+	_pad_trigger = false
+	_keyboard_trigger = false
+	_palette_latched = false
+	_update_keyboard_mode()
+
 ## LT held while a building is placed is grid snap, and stays it until released: a second B after the cancel must not become Stop.
 func _track_snap() -> void:
 	if not _left_trigger:
@@ -461,15 +498,21 @@ func _finish_construction_hold() -> void:
 	_pan_resume_remaining = placement_resume_delay
 	_wait_stick_neutral = true
 
-func _pin_cursor() -> void:
-	var position := get_viewport().get_visible_rect().get_center()
+func _pin_cursor(acting := true) -> void:
+	var position := pointer_target if pointer_target.is_finite() else get_viewport().get_visible_rect().get_center()
 	var old := get_viewport().get_mouse_position()
 	if old != position:
-		Input.warp_mouse(position)
+		get_viewport().warp_mouse(position)
+	_motion(position, position - old)
+	cursor_pinned.emit(position, acting)
+
+func _motion(position: Vector2, relative: Vector2) -> void:
+	var to_window := get_viewport().get_screen_transform() # Input's events are in the window's pixels
 	var motion := InputEventMouseMotion.new()
-	motion.position = position
-	motion.global_position = position
-	motion.relative = position - old
+	motion.position = to_window * position
+	motion.global_position = motion.position
+	motion.relative = to_window.basis_xform(relative)
+	motion.button_mask = MOUSE_BUTTON_MASK_LEFT if _held_mouse.has(MOUSE_BUTTON_LEFT) and not _gameplay() else 0
 	input_generated.emit(motion)
 
 func _camera_stick(right: Vector2, delta: float) -> void:
@@ -510,8 +553,8 @@ func _process(delta: float) -> void:
 				_area_radius = minf(600, 40 + (_area_elapsed - 0.25) * 200)
 				area_selection.call(_area_radius, false)
 	_update_keyboard_mode()
-	if _gameplay() and not _suspended and center_cursor and (keyboard_mode or device >= 0):
-		_pin_cursor()
+	if _gameplay() and not _suspended and (center_cursor or pointer_target.is_finite()) and (keyboard_mode or device >= 0):
+		_pin_cursor(false)
 	if not _gameplay() or _suspended:
 		_rotation_keys.clear()
 	if not _rotation_keys.is_empty():
@@ -536,13 +579,8 @@ func _process(delta: float) -> void:
 	elif right.length_squared() > 0:
 		var old := get_viewport().get_mouse_position()
 		var position := (old + right * cursor_speed * delta).clamp(Vector2.ZERO, get_viewport().get_visible_rect().size - Vector2.ONE)
-		Input.warp_mouse(position)
-		var motion := InputEventMouseMotion.new()
-		motion.position = position
-		motion.global_position = position
-		motion.relative = position - old
-		motion.button_mask = MOUSE_BUTTON_MASK_LEFT if _held_mouse.has(MOUSE_BUTTON_LEFT) else 0
-		input_generated.emit(motion)
+		get_viewport().warp_mouse(position)
+		_motion(position, position - old)
 	if not playing:
 		var direction := Vector2i.ZERO
 		if left.length() > 0.1:
@@ -571,7 +609,8 @@ func _update_keyboard_mode() -> void:
 	if not _gameplay() or _suspended:
 		_keyboard_trigger = false
 		_pad_trigger = false
-	var active := (enabled and _keyboard_trigger or _pad_trigger) and _gameplay() and not _suspended
+		_palette_latched = false
+	var active := (enabled and _keyboard_trigger or _pad_trigger or _palette_latched) and _gameplay() and not _suspended
 	Engine.set_meta("controller_camera_keys", _gameplay() and not _suspended)
 	Engine.set_meta("controller_keyboard_enabled", enabled)
 	Engine.set_meta("controller_keyboard_active", enabled and _keyboard_trigger)

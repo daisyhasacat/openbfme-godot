@@ -36,9 +36,15 @@ func _run() -> void:
 	controller._input(button)
 	assert(generated.back() is InputEventMouseButton and generated.back().button_index == MOUSE_BUTTON_LEFT and generated.back().pressed)
 	assert(generated[0] is InputEventMouseMotion and generated[0].position == root.get_visible_rect().get_center())
+	# The click lands where the preview is drawn, wherever the system left its own pointer (headless, a warp moves nothing).
+	assert(root.get_mouse_position() != root.get_visible_rect().get_center(), "the system pointer must be elsewhere for this check")
+	assert(generated.back().position == root.get_visible_rect().get_center(), "A must click at the preview, not at %s" % generated.back().position)
 
 	button.pressed = false
 	controller._input(button)
+	assert(generated.back() is InputEventMouseButton and not generated.back().pressed and generated.back().position == root.get_visible_rect().get_center())
+	_check_sticky_palette(controller, playing)
+	generated.clear()
 	controller._release_all()
 	var type_selects := {"count": 0}
 	controller.select_type = func() -> bool:
@@ -491,3 +497,50 @@ func _orders_layer(controller: Node, playing: Dictionary) -> bool:
 	controller.area_selection = Callable()
 	controller._release_all()
 	return true
+
+## A sticky page (the powers) survives letting go of RT; any other page closes with it.
+func _check_sticky_palette(controller: Node, playing: Dictionary) -> void:
+	var sticky := {"value": false}
+	controller.palette_sticky = func() -> bool: return sticky.value
+	var rt := func(value: float) -> void:
+		var motion := InputEventJoypadMotion.new()
+		motion.device = 0
+		motion.axis = JOY_AXIS_TRIGGER_RIGHT
+		motion.axis_value = value
+		controller._input(motion)
+	rt.call(1.0)
+	assert(controller.palette_open)
+	rt.call(0.0)
+	assert(not controller.palette_open, "an ordinary page closes with RT")
+	rt.call(1.0)
+	sticky.value = true
+	rt.call(0.0)
+	assert(controller.palette_open and controller.context() == "ring", "the powers must stay up without RT")
+	rt.call(1.0)
+	assert(not controller.palette_open, "the next RT press closes them")
+	rt.call(0.8)
+	assert(not controller.palette_open, "and the same hold must not open them again")
+	rt.call(0.0)
+	rt.call(1.0)
+	assert(controller.palette_open, "a new press opens the palette")
+	controller.close_palette() # a power was picked under a held RT
+	rt.call(0.9)
+	assert(not controller.palette_open)
+	rt.call(0.0)
+	assert(not controller.palette_open)
+	rt.call(1.0)
+	rt.call(0.0)
+	assert(controller.palette_open)
+	controller.close_palette() # B, with RT already up
+	rt.call(1.0)
+	assert(controller.palette_open, "the first RT press after B must open the palette")
+	rt.call(0.0)
+	assert(controller.palette_open)
+	playing.value = false
+	controller._update_keyboard_mode()
+	assert(not controller.palette_open, "a menu closes them")
+	playing.value = true
+	controller._update_keyboard_mode()
+	assert(not controller.palette_open)
+	controller.palette_sticky = Callable()
+	controller._release_all()
