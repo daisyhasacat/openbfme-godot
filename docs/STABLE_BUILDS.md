@@ -13,7 +13,8 @@ The zips and their checksums land in `workspace/stable/<version>/`:
 
 Neither holds game files. `--platforms mac` or `--platforms windows` builds one of them. The script's header lists what it needs.
 
-What is checked: the unit tests on the Mac build, each zip's file list and contents, the build record inside each library, that the Windows
+What is checked: the unit tests on the Mac build (the five MP3 decode cases only with reference fixtures in
+`workspace/audio_fixtures`; the script says when they did not run), each zip's file list and contents, the build record inside each library, that the Windows
 zip can be rebuilt byte for byte, and that the packaged Mac game starts. The packages are ad-hoc signed (Mac) or unsigned (Windows).
 
 The Windows game cannot start on a Mac. The **Windows game package** workflow builds the same commit on GitHub and starts it on Windows for

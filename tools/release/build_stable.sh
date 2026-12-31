@@ -66,16 +66,26 @@ fi
 SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
 export SOURCE_DATE_EPOCH
 
+# The five MP3 decode cases need the reference fixtures, which LAME on Apple Silicon does not reproduce (docs/MACOS.md). Copy the
+# "mp3-reference-fixtures" files of a "Pull request checks" run into workspace/audio_fixtures to run them; without valid files they are
+# left out by name and reported. Every other case runs either way, and the workflows run the five on Linux and Windows.
+export OPENBFME_AUDIO_FIXTURES=${OPENBFME_AUDIO_FIXTURES:-$ROOT/workspace/audio_fixtures}
+MP3_ARGS=()
+if ! python3 tools/audio/gen_mp3_fixtures.py --check-only --out "$OPENBFME_AUDIO_FIXTURES" >/dev/null 2>&1; then
+  MP3_ARGS=("-tce=audio decode: MP3 *,audio decode: corrupted MP3 fixtures *")
+fi
+
 # the Mac library: the tests' build, and what the exporting Godot loads for the Windows package
 TARGETS="openbfme"
 [ $TESTS = 0 ] || TARGETS="openbfme openbfme_tests"
 cmake -S engine -B engine/build-macos -G Ninja -DCMAKE_BUILD_TYPE=Release -DOPENBFME_BUILD_TESTS=ON -DOPENBFME_BUILD_GODOT=ON \
-  -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0
+  -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 -DOPENBFME_AUDIO_FIXTURES="$OPENBFME_AUDIO_FIXTURES" -DOPENBFME_LAME=OFF
 cmake --build engine/build-macos -j "$JOBS" --target $TARGETS
 if [ $TESTS = 1 ]; then
   # as pr.yml's macOS job: without the three files of network timing tests, which depend on how busy the machine is
   python3 tools/release/run_doctest_parallel.py --jobs 4 engine/build-macos/openbfme_tests -- \
-    -sfe="*test_netlag2.cpp,*test_mpdrop3_farewell.cpp,*test_onlinemenu1.cpp" || fail "the unit tests"
+    -sfe="*test_netlag2.cpp,*test_mpdrop3_farewell.cpp,*test_onlinemenu1.cpp" ${MP3_ARGS[@]+"${MP3_ARGS[@]}"} || fail "the unit tests"
+  [ ${#MP3_ARGS[@]} = 0 ] || echo "STABLE BUILD: NOT RUN: the five MP3 decode cases (no reference fixtures in $OPENBFME_AUDIO_FIXTURES)"
 fi
 
 case ",$PLATFORMS," in *,mac,*)
