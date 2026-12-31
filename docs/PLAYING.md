@@ -809,8 +809,9 @@ recorded stop in [STOPS.md](STOPS.md); the ID is given for reference.
 
 **Menus**
 - Menus work with the keyboard (arrows, Enter, Esc and PageUp/PageDown) and
-  a game controller (D-pad/left stick, A/B and shoulder buttons), but a
-  controller cannot give orders during a game.
+  a game controller (D-pad/left stick, A/B and shoulder buttons). In a match
+  the same controller pans the camera, selects, and gives orders; hold RT
+  for the command palette. Details: [CONTROLLER.md](CONTROLLER.md).
 - The graphics detail settings set the particle limit, texture quality,
   shadows and health bars, but the model, animation, terrain, water and
   shader detail rows are greyed out (S-3402). A texture quality change shows

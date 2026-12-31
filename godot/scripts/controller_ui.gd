@@ -18,6 +18,7 @@ var _commands: HBoxContainer
 var _shortcuts: Control
 var _title: Label
 var _keyboard_hint: Label
+var _pyramid_hint: Label
 var _entries: Array = []
 var _state := PackedStringArray(["commands", "commands", "1", "1", "1"])
 var _favorites := PackedInt64Array()
@@ -63,12 +64,15 @@ func _ready() -> void:
 		add_child(mark)
 	_keyboard_hint = Label.new()
 	_keyboard_hint.text = "Keyboard controller mode · hold Tab for commands · \\ to disable"
-	_keyboard_hint.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	_keyboard_hint.position = Vector2(-280, -32)
-	_keyboard_hint.add_theme_color_override("font_color", Color("f2dca1"))
-	_keyboard_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_keyboard_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_style_prompt(_keyboard_hint)
 	_keyboard_hint.hide()
 	add_child(_keyboard_hint)
+	_pyramid_hint = Label.new()
+	_pyramid_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_style_prompt(_pyramid_hint)
+	_pyramid_hint.hide()
+	add_child(_pyramid_hint)
 	_notice = Label.new()
 	_notice.name = "Notice"
 	_notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -89,7 +93,9 @@ func _ready() -> void:
 	_panel.add_child(bottom)
 	_title = Label.new()
 	_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_title.custom_minimum_size.x = 0
+	_style_prompt(_title)
 	bottom.add_child(_title)
 	_commands = HBoxContainer.new()
 	_commands.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -168,6 +174,34 @@ func _ready() -> void:
 	_panel.resized.connect(_layout)
 	_layout()
 
+func _style_prompt(label: Label) -> void:
+	label.add_theme_color_override("font_color", Color("f2dca1"))
+	label.add_theme_color_override("font_outline_color", Color.BLACK)
+	label.add_theme_constant_override("outline_size", 4)
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+func _place_prompt(label: Label) -> void:
+	var view := get_viewport().get_visible_rect().size
+	var factor := maxf(view.y / 720.0, 0.1)
+	label.add_theme_font_size_override("font_size", maxi(14, int(16 * factor)))
+	label.add_theme_constant_override("outline_size", maxi(3, int(3 * factor)))
+	label.size = Vector2(view.x * 0.7, 28 * factor)
+	label.position = Vector2(view.x * 0.15, view.y - 36 * factor)
+
+## The Palantir arc is tight, so names sit on the open side of each icon: Powers and Heroes to the right, Builders and Favorites above.
+func _place_shortcut_caption(caption: Label, origin: Vector2, side: Vector2, index: int, scale_factor: float) -> void:
+	var needed := caption.get_combined_minimum_size()
+	var line := maxf(needed.y, 20.0 * scale_factor)
+	var width := maxf(needed.x + 8.0 * scale_factor, side.x)
+	caption.size = Vector2(width, line)
+	if index <= 1:
+		caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		caption.position = origin + Vector2(side.x + 8.0 * scale_factor, (side.y - line) * 0.5)
+	else:
+		caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		var lift := 22.0 * scale_factor
+		caption.position = origin + Vector2((side.x - width) * 0.5, -line - lift)
+
 func _layout() -> void:
 	var viewport_size := get_viewport().get_visible_rect().size
 	var factor := maxf(viewport_size.y / 1080.0, 0.1)
@@ -186,6 +220,8 @@ func _layout() -> void:
 	_bottom.reset_size()
 	_bottom.size = Vector2(width, 132)
 	_bottom.position = Vector2(left * factor, viewport_size.y - 146 * factor)
+	_place_prompt(_keyboard_hint)
+	_place_prompt(_pyramid_hint)
 
 
 func _lua(code: String) -> String:
@@ -266,6 +302,9 @@ func _process(delta: float) -> void:
 	_native_layout_active = active
 	_update_reticle(live, active)
 	_keyboard_hint.visible = bridge.keyboard_mode and bridge._gameplay() and not _panel.visible
+	_pyramid_hint.visible = _panel.visible and _in_pyramid()
+	if _pyramid_hint.visible:
+		_pyramid_hint.text = "D-pad choose   A buy or confirm   B back" if not bridge.keyboard_mode else "Arrows choose   Enter buy or confirm   Backspace back"
 	if not _panel.visible:
 		return
 	if _pyramid_ring.visible:
@@ -425,7 +464,9 @@ func _render() -> void:
 				_icons[image_name] = _source.get_command_icon(image_name)
 			button.artwork = _icons[image_name]
 		button.position = Vector2(coordinates.x, -coordinates.y) * scale_factor
-		button.custom_minimum_size = Vector2.ONE * maxf(side * scale_factor, 32.0)
+		var side_px := maxf(side * scale_factor, 32.0)
+		button.custom_minimum_size = Vector2.ONE * side_px
+		button.size = Vector2.ONE * side_px
 		button.clip_text = true
 		button.tooltip_text = ""
 		button.mouse_entered.connect(func() -> void: _show_tooltip(name_text))
@@ -435,6 +476,15 @@ func _render() -> void:
 			_lua("controller.ui.focus='shortcuts'; controller.ui.shortcut=%d" % (i + 1))
 			action("pressCommand"))
 		_shortcuts.add_child(button)
+		var caption := Label.new()
+		caption.text = name_text
+		caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_style_prompt(caption)
+		var focused: bool = _state[1] == "shortcuts" and i == int(_state[3]) - 1
+		caption.add_theme_color_override("font_color", Color("ffe7a3") if focused else Color("f2dca1"))
+		caption.add_theme_font_size_override("font_size", maxi(11, int(13 * scale_factor)))
+		_shortcuts.add_child(caption)
+		_place_shortcut_caption(caption, button.position, Vector2.ONE * side_px, i, scale_factor)
 	_selection_tooltip()
 
 const PYRAMID_STEPS := {"previousCommand": Vector2.LEFT, "nextCommand": Vector2.RIGHT, "shortcutUp": Vector2.UP, "shortcutDown": Vector2.DOWN}
@@ -449,6 +499,7 @@ func _leave_pyramid() -> void:
 	bridge.pointer_target = Vector2.INF
 	_pyramid_ring.hide()
 	_pyramid_glyph.hide()
+	_pyramid_hint.hide()
 	for part: Control in [_bottom, _shortcuts, _shortcut_art]:
 		part.show()
 
@@ -473,6 +524,9 @@ func _refresh_pyramid(live: Node) -> bool:
 		_find_pyramid_button(live, name_text, clips + "ButtonsMain." + name_text, {})
 	for part: Control in [_bottom, _shortcuts, _shortcut_art]:
 		part.hide()
+	_pyramid_hint.text = "D-pad choose   A buy or confirm   B back" if not bridge.keyboard_mode else "Arrows choose   Enter buy or confirm   Backspace back"
+	_place_prompt(_pyramid_hint)
+	_pyramid_hint.show()
 	_clear_native_tooltip()
 	var found := _pyramid.filter(func(button) -> bool: return button.key == _pyramid_key)
 	if found.is_empty():
@@ -497,8 +551,8 @@ func _highlight_pyramid(button: Dictionary) -> void:
 	_pyramid_ring.size = Vector2.ONE * 96.0 * unit
 	_pyramid_ring.position = button.position - _pyramid_ring.size * 0.5
 	_pyramid_glyph.visible = true
-	_pyramid_glyph.size = Vector2.ONE * 18.0 * unit
-	_pyramid_glyph.position = button.position + (Vector2(20, 14) if power else Vector2(28, 2)) * unit
+	_pyramid_glyph.size = Vector2.ONE * 28.0 * unit
+	_pyramid_glyph.position = button.position + (Vector2(22, 16) if power else Vector2(30, 4)) * unit
 
 ## The nearest button that way. Sideways stays on the row; up and down reach the next row wherever its buttons stand.
 func _step_pyramid(way: Vector2) -> void:
@@ -544,7 +598,13 @@ func _hint() -> String:
 			var entry: Dictionary = _entries[clampi(int(_state[2]) - 1, 0, _entries.size() - 1)]
 			line += " · " + _entry_tooltip(entry).replace("\n", " · ")
 		return line + ("   ◀ ▶ choose   Enter select   Backspace back" if bridge.keyboard_mode else "   ◀ ▶ choose   A select   B back")
-	return ("Hold Tab · arrows navigate · Enter select · Backspace cancel · X save group · Y back · %s" if bridge.keyboard_mode else "RT · %s   ◀ ▶ commands   ▲ ▼ shortcuts   A select   B cancel queue   X save group   Y back") % _state[0].capitalize()
+	var page := _state[0].capitalize()
+	if _state[1] == "shortcuts":
+		var names := ["Powers", "Heroes", "Builders", "Favorites"]
+		if _shortcut_layout.size() == 4:
+			names = [str(_shortcut_layout[0][0]), str(_shortcut_layout[1][0]), str(_shortcut_layout[2][0]), str(_shortcut_layout[3][0])]
+		page = names[clampi(int(_state[3]) - 1, 0, 3)]
+	return ("Hold Tab · arrows navigate · Enter select · Backspace cancel · X save group · Y back · %s" if bridge.keyboard_mode else "RT · %s   ◀ ▶ commands   ▲ ▼ shortcuts   A select   B cancel queue   X save group   Y back") % page
 
 func action(value: String) -> void:
 	if Engine.get_meta("adaptive_hud_replaces_native", false) and bridge.palette_open:

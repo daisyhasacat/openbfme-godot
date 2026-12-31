@@ -151,4 +151,4 @@ static func _halo(color: String, light: String, phase: float) -> String:
 ## beside the palette's shortcuts: a D-pad with up and down lit, growing in as the palette opens
 static func _shortcut_hint(open: float) -> String:
 	var cross := "M-8 -24H8V-8H24V8H8V24H-8V8H-24V-8H-8Z"
-	return "<g transform=\"translate(58 106) scale(%.3f)\" opacity=\"%.3f\"><path d=\"%s\" fill=\"%s\" stroke=\"%s\" stroke-width=\"3\"/><path d=\"M0 -19 5 -12H-5ZM0 19 5 12H-5Z\" fill=\"%s\"/></g>" % [0.6 + 0.4 * open, open, cross, INK, "#8d8468", GOLD]
+	return "<g transform=\"translate(58 106) scale(%.3f)\" opacity=\"%.3f\"><path d=\"%s\" fill=\"%s\" stroke=\"%s\" stroke-width=\"3\"/><path d=\"M0 -19 5 -12H-5ZM0 19 5 12H-5Z\" fill=\"%s\"/></g>" % [0.6 + 0.4 * open, minf(1.0, 0.35 + 0.65 * open), cross, INK, "#c4b48a", GOLD]

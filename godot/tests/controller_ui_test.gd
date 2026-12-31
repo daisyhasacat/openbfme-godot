@@ -136,6 +136,15 @@ func _run() -> void:
 	for i in 4: ui.action("nextCommand")
 
 	assert(ui._commands.get_child_count() == 6)
+	var shortcut_names := []
+	for child in ui._shortcuts.get_children():
+		if child is Label:
+			shortcut_names.append(child.text)
+	assert(shortcut_names == ["Powers", "Heroes", "Builders", "Favorites"], str(shortcut_names))
+	ui.action("shortcutUp")
+	assert(ui._state[1] == "shortcuts" and ui._title.text.contains("· Powers"), ui._title.text)
+	ui.action("shortcutDown")
+	assert(ui._state[1] == "commands")
 	ui.action("pressCommand")
 	assert(live.activated.back() == [4,false])
 	ui.action("rightPressCommand")
@@ -163,6 +172,7 @@ func _run() -> void:
 	assert(live.activated.back() == ["purchase",0])
 	# The powers are bought in the pyramid itself: the pointer goes to its buttons, and no row covers Reset and Accept.
 	assert(not ui._bottom.visible and bridge.pointer_target == Vector2(500, 200) and ui._pyramid_ring.visible)
+	assert(ui._pyramid_hint.visible and ui._pyramid_hint.text.contains("buy or confirm"))
 	ui.action("nextCommand")
 	assert(bridge.pointer_target == Vector2(500, 200), "nothing stands beside it")
 	ui.action("shortcutDown")
@@ -170,7 +180,7 @@ func _run() -> void:
 	ui.action("nextCommand")
 	assert(bridge.pointer_target == Vector2(690, 640))
 	ui.action("pressCommand")
-	assert(not live.store_open and ui._bottom.visible and not bridge.pointer_target.is_finite() and not ui._pyramid_glyph.visible)
+	assert(not live.store_open and ui._bottom.visible and not bridge.pointer_target.is_finite() and not ui._pyramid_glyph.visible and not ui._pyramid_hint.visible)
 	ui.action("pressCommand")
 	assert(live.store_open and bridge.pointer_target == Vector2(500, 200))
 	ui.action("rightPressCommand")
