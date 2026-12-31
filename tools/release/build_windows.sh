@@ -1,7 +1,8 @@
 #!/bin/bash
-# build_windows.sh [--tests-only] [--no-export]: cross-compile OpenBFME for Windows x64 on a Linux host and export the Godot project (lane WIN-1).
+# build_windows.sh [--tests-only] [--no-tests] [--no-export]: cross-compile OpenBFME for Windows x64 on a Linux or macOS host and export the
+# Godot project (lane WIN-1). --no-tests builds the GDExtension alone. On macOS use --no-export: package.sh exports the game there.
 #
-#   1. downloads the pinned llvm-mingw release (UCRT, x86_64 host) and verifies its SHA-256;
+#   1. downloads the pinned llvm-mingw release (UCRT; the x86_64 Linux or the universal macOS host build) and verifies its SHA-256;
 #   2. builds openbfme_tests.exe, openbfme_peer.exe and the GDExtension godot/bin/openbfme.windows.template_debug.x86_64.dll with
 #      engine/cmake/toolchains/windows-x64-llvm-mingw.cmake (the simulation floating-point contract of engine/cmake/SimFp.cmake applies);
 #   3. downloads the official Godot 4.7.2 export templates, verifies them against Godot's SHA512-SUMS.txt, installs them into a private
@@ -23,6 +24,10 @@ set -euo pipefail
 LLVM_MINGW_TAG=20261006
 LLVM_MINGW_NAME=llvm-mingw-${LLVM_MINGW_TAG}-ucrt-ubuntu-22.04-x86_64
 LLVM_MINGW_SHA256=5f9c6ed95b2d4bdb2869a488c5fd5857fbdabcf288a0aa3eb1da43f6a08d8ab4
+if [ "$(uname -s)" = Darwin ]; then
+  LLVM_MINGW_NAME=llvm-mingw-${LLVM_MINGW_TAG}-ucrt-macos-universal
+  LLVM_MINGW_SHA256=a7a19b11048e89372637d26279cdb7c430ed3cf8c1e224310421312bf986ebf6
+fi
 GODOT_VERSION=4.7.2
 GODOT_TEMPLATE_DIR_NAME=4.7.2.stable
 
@@ -33,21 +38,27 @@ GODOT=${GODOT:-godot}
 # lane MACACT-1: the build date the library records (engine/cmake/BuildVersion.cmake) is the commit's, not the build day's, so two
 # builds of one commit (the build host's and GitHub Actions', autorelease.sh compares them byte for byte) are the same bytes
 export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$(git -C "$ROOT" show -s --format=%ct HEAD)}
-TESTS_ONLY=0; EXPORT=1
+TESTS_ONLY=0; NO_TESTS=0; EXPORT=1
 for a in "$@"; do
   case $a in
     --tests-only) TESTS_ONLY=1 ;;
+    --no-tests) NO_TESTS=1 ;;
     --no-export) EXPORT=0 ;;
     *) echo "unknown option $a" >&2; exit 2 ;;
   esac
 done
+[ $((TESTS_ONLY + NO_TESTS)) -lt 2 ] || { echo "--tests-only and --no-tests exclude each other" >&2; exit 2; }
+if [ "$(uname -s)" = Darwin ] && [ $TESTS_ONLY = 0 ] && [ $EXPORT = 1 ]; then
+  echo "on macOS pass --no-export and package with tools/release/package.sh --platforms windows" >&2; exit 2
+fi
+sha256_check() { if command -v sha256sum >/dev/null; then sha256sum -c --quiet; else shasum -a 256 -c --quiet; fi; }
 mkdir -p "$W/dl"
 
 # ---- 1. the toolchain ------------------------------------------------------------------------------------------------------------------
 if [ ! -x "$W/$LLVM_MINGW_NAME/bin/x86_64-w64-mingw32-clang++" ]; then
   f="$W/dl/$LLVM_MINGW_NAME.tar.xz"
   [ -f "$f" ] || curl -fsSL -o "$f" "https://github.com/mstorsjo/llvm-mingw/releases/download/$LLVM_MINGW_TAG/$LLVM_MINGW_NAME.tar.xz"
-  echo "$LLVM_MINGW_SHA256  $f" | sha256sum -c --quiet || { echo "llvm-mingw archive checksum mismatch: $f" >&2; exit 1; }
+  echo "$LLVM_MINGW_SHA256  $f" | sha256_check || { echo "llvm-mingw archive checksum mismatch: $f" >&2; exit 1; }
   tar -xf "$f" -C "$W"
 fi
 export LLVM_MINGW_ROOT="$W/$LLVM_MINGW_NAME"
@@ -56,11 +67,12 @@ export LLVM_MINGW_ROOT="$W/$LLVM_MINGW_NAME"
 git -C "$ROOT" submodule update --init engine/thirdparty/godot-cpp
 BUILD_GODOT=ON; TARGETS="openbfme_tests openbfme_peer openbfme"
 if [ $TESTS_ONLY = 1 ]; then BUILD_GODOT=OFF; TARGETS="openbfme_tests openbfme_peer"; fi
+if [ $NO_TESTS = 1 ]; then TARGETS=openbfme; fi
 # Reference MP3 fixtures are optional for building; only the five MP3 test cases require them when run.
 cmake -S "$ROOT/engine" -B "$W/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DOPENBFME_BUILD_GODOT=$BUILD_GODOT \
   -DCMAKE_TOOLCHAIN_FILE="$ROOT/engine/cmake/toolchains/windows-x64-llvm-mingw.cmake" -DLLVM_MINGW_ROOT="$LLVM_MINGW_ROOT"
 cmake --build "$W/build" -j"$JOBS" --target $TARGETS
-echo "BUILT: $W/build/openbfme_tests.exe"
+[ $NO_TESTS = 1 ] || echo "BUILT: $W/build/openbfme_tests.exe"
 [ $TESTS_ONLY = 1 ] && exit 0
 DLL="$ROOT/godot/bin/openbfme.windows.template_debug.x86_64.dll"
 [ -f "$DLL" ] || { echo "the GDExtension was not written to $DLL" >&2; exit 1; }

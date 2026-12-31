@@ -39,6 +39,8 @@
 # A dirty tree or an untracked build is refused unless --allow-dirty (a local trial, never a tester package); macOS always requires clean
 # provenance and refuses --allow-dirty.
 #
+# On a Mac, --platforms windows works too (with --no-launcher): the exporting Godot then loads the arm64 macOS GDExtension of this commit in
+# place of the Linux one, and --templates may name the official archive (checked, installed in an isolated Godot home).
 # Needs: git, python3 and Godot 4.7.2. Linux uses the user's templates; macOS requires --templates / MACOS_EXPORT_TEMPLATES with the
 # official archive checksum and uses an isolated Godot home. Build the relevant GDExtension first.
 set -euo pipefail
@@ -204,8 +206,11 @@ if [[ ",$PLATFORMS," == *",macos,"* ]]; then
   [ $LEGACY = 1 ] || fail "--no-legacy-launchers is not a macOS option; the combined package has no launcher-only archive"
   [ -z "$WINDLL" ] || fail "--windows-dll cannot be combined with macOS packaging"
   [ $ALLOW_DIRTY = 0 ] || fail "--allow-dirty is unsupported for macOS: package provenance must be clean"
-elif [ -n "$MAC_TEMPLATES" ]; then
-  fail "--templates is only valid with --platforms macos"
+elif [ -n "$MAC_TEMPLATES" ] && { [ "$PLATFORMS" != windows ] || [ "$(uname -s)" != Darwin ]; }; then
+  fail "--templates is only valid with --platforms macos (or windows on a Mac)"
+fi
+if [ "$(uname -s)" = Darwin ] && [ "$PLATFORMS" = windows ] && [ $LAUNCHER = 1 ]; then
+  fail "a Windows package made on a Mac holds the game alone: pass --no-launcher"
 fi
 
 DESCRIBED_VERSION=$(git -C "$REPO" describe --tags --match "v[0-9]*" --exclude "*-playtest.*" --always --dirty --abbrev=10)
@@ -221,13 +226,23 @@ SOURCE_DATE_EPOCH=$(git -C "$REPO" log -1 --format=%ct HEAD)
 export SOURCE_DATE_EPOCH
 
 LINUX_LIB="$REPO/godot/bin/openbfme.linux.template_debug.x86_64.so"
+# the GDExtension the exporting Godot itself loads: it must run on this host
+HOST_LIB="$LINUX_LIB"
+if [ "$(uname -s)" = Darwin ] && [ "$PLATFORMS" = windows ]; then HOST_LIB="$REPO/godot/bin/openbfme.macos.template_debug.arm64.dylib"; fi
+check_template_archive() {
+  [ -f "$MAC_TEMPLATES" ] || fail "the export template archive does not exist: $MAC_TEMPLATES"
+  local got
+  got=$(sha256_sum "$MAC_TEMPLATES" | awk '{print $1}')
+  [ "$got" = f298490b8d44d934be425a5a65a51bf15f422428b229a06a6e11d9ffea248011 ] || fail "the export template archive's SHA-256 is not the official Godot 4.7.2 checksum"
+}
+[ "$PLATFORMS" != windows ] || [ -z "$MAC_TEMPLATES" ] || check_template_archive
 for p in ${PLATFORMS//,/ }; do
   case "$p" in
     linux) [ -f "$LINUX_LIB" ] || fail "the Linux GDExtension not found: $LINUX_LIB (build first)" ;;
     windows) [ -n "$WINDLL" ] || fail "--windows-dll is required for the Windows package (WIN-1's cross build of this commit)"
              [ -f "$WINDLL" ] || fail "the Windows GDExtension not found: $WINDLL"
              # the exporting Godot knows a .lua file as a script only with the extension loaded: without it the package lacks them all
-             [ -f "$LINUX_LIB" ] || fail "the Windows export needs the Linux GDExtension for the exporting Godot: $LINUX_LIB (build first)" ;;
+             [ -f "$HOST_LIB" ] || fail "the Windows export needs this host's GDExtension for the exporting Godot: $HOST_LIB (build first)" ;;
     macos)
       [ -f "$REPO/godot/bin/openbfme.macos.template_debug.universal.dylib" ] || fail "the universal macOS GDExtension is not built"
       [ -n "$MAC_TEMPLATES" ] || fail "--templates is required for macOS (or set MACOS_EXPORT_TEMPLATES)"
@@ -280,6 +295,16 @@ if not macos.startswith(b"PK\x03\x04"):
 PY
   export HOME="$GODOT_HOME"
   echo "PACKAGE installed verified macOS export template in the isolated Godot home"
+elif [ -n "$MAC_TEMPLATES" ]; then
+  # Windows on a Mac: the same isolation, so the user's own Godot folder is neither needed nor changed
+  GODOT_HOME="$WORK/godot-home"
+  TEMPLATE_DIR="$GODOT_HOME/Library/Application Support/Godot/export_templates/4.7.2.stable"
+  mkdir -p "$TEMPLATE_DIR"
+  unzip -q -j "$MAC_TEMPLATES" templates/version.txt templates/windows_debug_x86_64.exe templates/windows_debug_x86_64_console.exe \
+    templates/windows_release_x86_64.exe templates/windows_release_x86_64_console.exe -d "$TEMPLATE_DIR" || fail "cannot install the Windows export templates"
+  [ "$(tr -d '\r\n' < "$TEMPLATE_DIR/version.txt")" = 4.7.2.stable ] || fail "the template archive has the wrong version.txt"
+  export HOME="$GODOT_HOME"
+  echo "PACKAGE installed verified Windows export templates in the isolated Godot home"
 fi
 
 # provenance (review r1: a grep for the commit hash accepted a deliberately mismatched library): each library's one build record
@@ -302,6 +327,7 @@ for p in ${PLATFORMS//,/ }; do
     check_lib "$LINUX_LIB" "the Linux GDExtension"
   elif [ "$p" = windows ]; then
     check_lib "$WINDLL" "the Windows GDExtension"
+    [ "$HOST_LIB" = "$LINUX_LIB" ] || check_lib "$HOST_LIB" "the exporting Godot's macOS GDExtension"
   else
     for arch in arm64 x86_64; do
       thin="$WORK/openbfme-$arch.dylib"
@@ -338,7 +364,7 @@ open(path, "w", encoding="utf-8").write(text)
 PY
 fi
 mkdir -p "$STAGE/godot/bin"
-cp "$LINUX_LIB" "$STAGE/godot/bin/" 2>/dev/null || true
+cp "$HOST_LIB" "$STAGE/godot/bin/" 2>/dev/null || true
 if [ -n "$WINDLL" ]; then
   # both names openbfme.gdextension lists for Windows (debug and release templates load the same library)
   cp "$WINDLL" "$STAGE/godot/bin/openbfme.windows.template_debug.x86_64.dll"
